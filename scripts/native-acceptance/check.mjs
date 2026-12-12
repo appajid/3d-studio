@@ -19,6 +19,7 @@ const app = await electron.launch({
   args: [`--user-data-dir=${config.profile}`],
   timeout: 60_000,
 });
+const appProcess = app.process();
 let page;
 async function record(step) {
   report[step] = true;
@@ -114,7 +115,6 @@ try {
     ]);
   } finally {
     clearTimeout(deadline);
-    const process = app.process();
-    if (process.exitCode === null && process.signalCode === null) process.kill();
+    if (appProcess.exitCode === null && appProcess.signalCode === null) appProcess.kill();
   }
 }
