@@ -1,0 +1,51 @@
+name: Native release acceptance
+on:
+  push:
+    branches: [qa/native-acceptance-rc1]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: windows-x64
+          - runner: ubuntu-24.04
+            target: linux-x64
+          - runner: macos-15-intel
+            target: mac-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      ACCEPTANCE_DIR: ${{ runner.temp }}/studio-acceptance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare release archive and slicer
+        run: python scripts/native-acceptance/prepare.py
+      - name: Install test dependency
+        run: npm install --prefix scripts/native-acceptance --ignore-scripts --no-save playwright@1.58.2
+      - name: Run acceptance on Windows and Mac
+        if: runner.os != 'Linux'
+        run: node scripts/native-acceptance/check.mjs
+      - name: Run acceptance on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/native-acceptance/check.mjs
+      - name: Verify written files
+        run: python scripts/native-acceptance/verify.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-${{ matrix.target }}
+          path: ${{ env.ACCEPTANCE_DIR }}/evidence
+          if-no-files-found: warn
