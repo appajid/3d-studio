@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+dist/
+release/
+.npm-cache/
+.package-*/
+.qa-*/
+orca-presets-2.5.3/

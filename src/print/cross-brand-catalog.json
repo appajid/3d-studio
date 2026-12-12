@@ -1,0 +1,102 @@
+{
+  "ender3v3se": {
+    "bed": "High Temp Plate",
+    "bounds": [
+      220,
+      220,
+      250
+    ],
+    "firmware": "marlin2",
+    "label": "Creality Ender-3 V3 SE",
+    "materials": {
+      "petg": "Generic PETG @Ender-3 V3 SE-all",
+      "pla": "CR-PLA @Ender-3 V3 SE-all"
+    },
+    "name": "Creality Ender-3 V3 SE 0.4 nozzle",
+    "offset": [
+      0,
+      0
+    ],
+    "process": "0.20mm Standard @Creality Ender3V3SE 0.4"
+  },
+  "kobra3": {
+    "bed": "High Temp Plate",
+    "bounds": [
+      255,
+      255,
+      260
+    ],
+    "firmware": "klipper",
+    "label": "Anycubic Kobra 3",
+    "materials": {
+      "petg": "Anycubic PETG @Anycubic Kobra 3 0.4 nozzle",
+      "pla": "Anycubic PLA @Anycubic Kobra 3 0.4 nozzle"
+    },
+    "name": "Anycubic Kobra 3 0.4 nozzle",
+    "offset": [
+      0,
+      0
+    ],
+    "process": "0.16mm Optimal @Anycubic Kobra 3 0.4 nozzle"
+  },
+  "mk4s": {
+    "bed": "High Temp Plate",
+    "bounds": [
+      250,
+      210,
+      220
+    ],
+    "firmware": "marlin2",
+    "label": "Original Prusa MK4S",
+    "materials": {
+      "petg": "Prusament PETG @MK4S",
+      "pla": "Prusament PLA @MK4S"
+    },
+    "name": "Prusa MK4S 0.4 nozzle",
+    "offset": [
+      0,
+      0
+    ],
+    "process": "0.20mm SPEED @MK4S 0.4"
+  },
+  "neptune4pro": {
+    "bed": "Textured PEI Plate",
+    "bounds": [
+      230,
+      230,
+      265
+    ],
+    "firmware": "klipper",
+    "label": "ELEGOO Neptune 4 Pro",
+    "materials": {
+      "petg": "Elegoo PETG @EN4 Series",
+      "pla": "Elegoo PLA @EN4 Series"
+    },
+    "name": "Elegoo Neptune 4 Pro 0.4 nozzle",
+    "offset": [
+      0,
+      0
+    ],
+    "process": "0.20mm Standard @Elegoo N4Pro 0.4 nozzle"
+  },
+  "voron24": {
+    "bed": "Textured PEI Plate",
+    "bounds": [
+      300,
+      300,
+      275
+    ],
+    "firmware": "klipper",
+    "label": "Voron 2.4 (300 mm)",
+    "materials": {
+      "petg": "Generic PETG @System",
+      "pla": "Generic PLA @System"
+    },
+    "name": "Voron 2.4 300 0.4 nozzle",
+    "offset": [
+      0,
+      0
+    ],
+    "process": "0.20mm Standard @Voron"
+  }
+}

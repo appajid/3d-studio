@@ -1,0 +1,151 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import { access, mkdir, mkdtemp, rename, rm, statfs, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { Readable, Transform } from "node:stream";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
+import { pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
+import { orcaVersion } from "../print/setup";
+
+const run = promisify(execFile);
+const bundleName = "OrcaSlicer.app";
+const executable = ["Contents", "MacOS", "OrcaSlicer"];
+const signingRequirement = 'anchor apple generic and identifier "com.orcaslicer.OrcaSlicer" and certificate leaf[subject.OU] = "XQK7C38HH5"';
+
+// Advance this artifact together with the verified slicer version and its printer presets.
+const qualifiedMacArtifact = {
+  version: "2.5.3",
+  url: "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/OrcaSlicer_Mac_universal_V2.5.3.dmg",
+  sha256: "7bc16298bf452f6c497e639c7e87d7f91725c0758ba97828fb48282a129af7bc",
+  bytes: 364_915_932,
+} as const;
+
+function qualifiedArtifact() {
+  if (process.platform !== "darwin" || qualifiedMacArtifact.version !== orcaVersion) {
+    throw new Error("No automatic slicer update is available for this build.");
+  }
+  return qualifiedMacArtifact;
+}
+
+export function managedOrcaApp(root: string) {
+  return join(root, orcaVersion, bundleName);
+}
+
+export function managedOrcaBinary(root: string) {
+  return join(managedOrcaApp(root), ...executable);
+}
+
+export async function verifyManagedOrcaApp(app: string) {
+  await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", `=${signingRequirement}`, app], { timeout: 60_000 });
+}
+
+export async function verifyOrcaDiskImage(image: string, signal: AbortSignal) {
+  const artifact = qualifiedArtifact();
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of createReadStream(image, { signal })) {
+    size += chunk.length;
+    if (size > artifact.bytes) throw new Error("The slicer disk image exceeds its expected size.");
+    hash.update(chunk);
+  }
+  if (size !== artifact.bytes || hash.digest("hex") !== artifact.sha256) {
+    throw new Error("The slicer disk image did not match its verified checksum.");
+  }
+}
+
+async function downloadOrcaImage(path: string, signal: AbortSignal) {
+  const artifact = qualifiedArtifact();
+  let url: URL = new URL(artifact.url);
+  for (let redirects = 0; redirects < 4; redirects++) {
+    if (url.protocol !== "https:" || !["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"].includes(url.hostname)) {
+      throw new Error("The slicer download redirected outside GitHub release storage.");
+    }
+    const response = await fetch(url, { signal, redirect: "manual" });
+    const location = response.headers.get("location");
+    if (response.status >= 300 && response.status < 400 && location) {
+      await response.body?.cancel();
+      url = new URL(location, url);
+      continue;
+    }
+    if (!response.ok || !response.body) throw new Error("The slicer download could not be completed.");
+    let received = 0;
+    const sizeLimit = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        received += chunk.length;
+        if (received > artifact.bytes) done(new Error("The slicer download exceeds its expected size."));
+        else done(null, chunk);
+      },
+    });
+    await pipeline(Readable.fromWeb(response.body as unknown as NodeReadableStream<Uint8Array>), sizeLimit, createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
+    return;
+  }
+  throw new Error("The slicer download redirected too many times.");
+}
+
+export async function installQualifiedOrcaImage(root: string, image: string, signal: AbortSignal,
+  verifyBinary: (binary: string, signal: AbortSignal) => Promise<void>) {
+  await verifyOrcaDiskImage(image, signal);
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const scratch = await mkdtemp(join(root, ".install-"));
+  const staged = join(scratch, orcaVersion);
+  let device: string | undefined;
+  try {
+    await mkdir(staged);
+    signal.throwIfAborted();
+    const mounted = await run("/usr/bin/hdiutil", ["attach", image, "-readonly", "-nobrowse", "-noautoopen", "-plist"], { timeout: 90_000 });
+    const mountInfo = join(scratch, "mount.plist");
+    await writeFile(mountInfo, mounted.stdout);
+    const converted = await run("/usr/bin/plutil", ["-convert", "json", "-o", "-", mountInfo], { timeout: 10_000 });
+    const entities = (JSON.parse(converted.stdout) as { "system-entities": { "dev-entry"?: string; "mount-point"?: string }[] })["system-entities"];
+    device = entities.find(entry => /^\/dev\/disk\d+$/.test(entry["dev-entry"] ?? ""))?.["dev-entry"];
+    const mount = entities.find(entry => entry["mount-point"])?.["mount-point"];
+    if (!device || !mount || dirname(mount) !== "/Volumes") throw new Error("The slicer disk image did not mount as expected.");
+    const source = join(mount, bundleName);
+    const copy = join(staged, bundleName);
+    await verifyManagedOrcaApp(source);
+    signal.throwIfAborted();
+    await run("/usr/bin/ditto", [source, copy], { timeout: 90_000 });
+    await verifyManagedOrcaApp(copy);
+    await verifyBinary(join(copy, ...executable), signal);
+    signal.throwIfAborted();
+    const destination = join(root, orcaVersion);
+    try {
+      await rename(staged, destination);
+    } catch (error) {
+      if (!["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      // Another instance can publish the same release while this copy is being verified.
+      await access(managedOrcaBinary(root));
+      await verifyManagedOrcaApp(managedOrcaApp(root));
+      await verifyBinary(managedOrcaBinary(root), signal);
+    }
+  } finally {
+    try {
+      if (device) {
+        try { await run("/usr/bin/hdiutil", ["detach", device], { timeout: 30_000 }); }
+        catch { await run("/usr/bin/hdiutil", ["detach", "-force", device], { timeout: 30_000 }); }
+      }
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  }
+}
+
+export async function downloadAndInstallOrca(root: string, signal: AbortSignal,
+  verifyBinary: (binary: string, signal: AbortSignal) => Promise<void>) {
+  const artifact = qualifiedArtifact();
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const storage = await statfs(root);
+  if (storage.bavail * storage.bsize < artifact.bytes * 3) {
+    throw new Error("Free disk space to install the local slicer, or choose an existing installation.");
+  }
+  const scratch = await mkdtemp(join(root, ".download-"));
+  const image = join(scratch, "OrcaSlicer.dmg");
+  try {
+    await downloadOrcaImage(image, AbortSignal.any([signal, AbortSignal.timeout(10 * 60_000)]));
+    await installQualifiedOrcaImage(root, image, signal, verifyBinary);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
