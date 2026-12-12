@@ -86,7 +86,10 @@ elif sys.platform == "win32":
     slicer, = (file for file in engine.rglob("*.exe") if file.name.lower() == "orca-slicer.exe")
 else:
     subprocess.run(["tar", "-xzf", studio, "-C", app], check=True)
-    binary = app / "3D Studio-linux-x64/3D Studio"
+    # Chromium's setuid launcher splits the helper path at spaces.
+    (app / "3D Studio-linux-x64").rename(app / "three-d-studio")
+    binary = app / "three-d-studio/three-d-studio"
+    (binary.parent / "3D Studio").rename(binary)
     orca.chmod(0o755)
     subprocess.run([orca, "--appimage-extract"], cwd=engine, check=True, stdout=subprocess.DEVNULL)
     slicer = engine / "orca-slicer"

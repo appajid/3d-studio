@@ -22,6 +22,7 @@ const app = await electron.launch({
 let page;
 async function record(step) {
   report[step] = true;
+  console.log(`Passed ${step} on ${report.host.platform}.`);
   await writeFile(join(evidence, 'run.json'), JSON.stringify(report, null, 2));
 }
 
@@ -105,5 +106,15 @@ try {
 } finally {
   report.rendererErrors = rendererErrors;
   await writeFile(join(evidence, 'run.json'), JSON.stringify(report, null, 2));
-  await app.close();
+  let deadline;
+  try {
+    await Promise.race([
+      app.close(),
+      new Promise(resolve => { deadline = setTimeout(resolve, 8_000); }),
+    ]);
+  } finally {
+    clearTimeout(deadline);
+    const process = app.process();
+    if (process.exitCode === null && process.signalCode === null) process.kill();
+  }
 }
