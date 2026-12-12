@@ -32,6 +32,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Prepare release archive and slicer
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python scripts/native-acceptance/prepare.py
       - name: Install test dependency
         run: npm install --prefix scripts/native-acceptance --ignore-scripts --no-save playwright@1.58.2

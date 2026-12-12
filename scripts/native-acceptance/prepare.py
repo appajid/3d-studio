@@ -57,7 +57,13 @@ app.mkdir()
 engine = root / "engine"
 engine.mkdir()
 stage = root / "orca-presets-2.5.3"
-subprocess.run([sys.executable, str(repo / "scripts/stage-orca-profiles.py"), "--output", str(stage)], check=True)
+tree = root / "orca-tree.json"
+with tree.open("wb") as snapshot:
+    subprocess.run(["gh", "api",
+        "repos/OrcaSlicer/OrcaSlicer/git/trees/40c05129f566f3aef354ef4f9a6b3761fc678365?recursive=1"],
+        stdout=snapshot, check=True)
+subprocess.run([sys.executable, str(repo / "scripts/stage-orca-profiles.py"),
+    "--tree", str(tree), "--output", str(stage)], check=True)
 
 if sys.platform == "darwin":
     subprocess.run(["ditto", "-x", "-k", studio, app], check=True)
