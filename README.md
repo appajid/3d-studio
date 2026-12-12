@@ -1,6 +1,6 @@
 # 3D Studio
 
-**3D Studio is an offline-first desktop app for designing parts and preparing them for 3D printing.** Start with a shape or sketch, set exact dimensions, and save an editable project. Inspect the finished part, then review sliced layers and export G-code locally when you’re ready.
+**Design, inspect, prepare, slice and preview prints in one desktop app.** 3D Studio brings the entire workflow into one editable project. Move from **Design** to **Prepare** and **Print Setup** without switching apps or exporting a model just to load it into a separate slicer.
 
 [Download the Apple Silicon prerelease](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1) · [Install guide](docs/install.md) · [User guide](docs/user-guide.md) · [Report an issue](https://github.com/appajid/3d-studio/issues/new)
 
@@ -8,7 +8,10 @@
 
 ## Model and edit
 
-Build with shape presets, face-aligned sketches and freehand profiles. Extrude, revolve, sweep and loft profiles, or combine parts with editable Boolean groups. Save reusable components in Assets and place linked copies in linear or circular patterns. Import and export models through the format menus, including STL, 3MF and OBJ.
+- Start with shape presets or draw directly on a model face using snaps, exact dimensions and freehand tools.
+- Extrude profiles, revolve, sweep and loft solids, or use editable Boolean groups to add and cut geometry.
+- Save reusable components in Assets and place linked copies in editable linear and circular patterns.
+- Exchange geometry through formats including STL, 3MF, OBJ and STEP.
 
 ## Inspect before exporting
 
@@ -16,9 +19,13 @@ Check dimensions, section views, volume and material-based mass estimates. The g
 
 ![Solid inspection showing a cutaway, the center of mass and the measured volume](docs/screenshots/solid-inspection.png)
 
-## Preview print layers locally
+## Prepare, slice and preview locally
 
-Check plate fit in **Prepare**, then inspect sliced toolpaths and estimates in **Print Setup**. The Apple Silicon beta was tested with an offline Bambu Lab P1S workflow using OrcaSlicer 2.5.3. Install the slicer separately to generate a preview and export G-code.
+- Fit, orient and arrange models on the build plate. Inspect mesh problems, preview repairs and check overhangs before slicing.
+- Choose printer and material profiles, then set layer detail, walls, infill and supports. Keep multiple build plates and their settings in one project.
+- Review individual toolpath layers, estimated print time and filament use, then save the reviewed G-code locally.
+
+For the verified Bambu Lab P1S workflow, install OrcaSlicer 2.5.3 once. 3D Studio runs its engine in the background. Printer setup, slicing, preview and export all happen inside 3D Studio.
 
 ![Offline Bambu Lab P1S toolpath preview showing the first of 130 layers](docs/screenshots/p1s-layer-preview.png)
 
