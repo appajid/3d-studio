@@ -94,6 +94,17 @@ else:
     slicer.chmod(0o755)
 
 assert binary.is_file() and slicer.is_file()
+if sys.platform == "linux":
+    with (evidence / "studio-runtime-libraries.txt").open("w") as log:
+        subprocess.run(["ldd", binary], stdout=log, stderr=subprocess.STDOUT)
+with (evidence / "orca-probe.txt").open("wb") as log:
+    try:
+        result = subprocess.run([slicer, "--help"], stdin=subprocess.DEVNULL, stdout=log,
+            stderr=subprocess.STDOUT, cwd=root, timeout=20,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+        log.write(f"\nProcess exit code: {result.returncode}\n".encode())
+    except (OSError, subprocess.TimeoutExpired) as error:
+        log.write(f"\n{error}\n".encode())
 profile = root / "clean-profile"
 profile.mkdir()
 (evidence / "packages.json").write_text(json.dumps({"release": studio.name, "sha256": studio_sha,
