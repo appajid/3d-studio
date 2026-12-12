@@ -32,6 +32,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install Linux OpenGL runtime
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libopengl0 libglu1-mesa
       - name: Prepare release archive and slicer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,7 +48,10 @@ jobs:
         run: node scripts/native-acceptance/check.mjs
       - name: Run acceptance on Linux
         if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/native-acceptance/check.mjs
+        run: |
+          sudo chown root:root "$ACCEPTANCE_DIR/app/3D Studio-linux-x64/chrome-sandbox"
+          sudo chmod 4755 "$ACCEPTANCE_DIR/app/3D Studio-linux-x64/chrome-sandbox"
+          xvfb-run -a node scripts/native-acceptance/check.mjs
       - name: Verify written files
         run: python scripts/native-acceptance/verify.py
       - uses: actions/upload-artifact@v4
