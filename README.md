@@ -13,6 +13,8 @@
 - Save reusable components in Assets and place linked copies in editable linear and circular patterns.
 - Exchange geometry through formats including STL, 3MF, OBJ and STEP.
 
+![Full All shapes catalog showing shape presets, letters, numbers, hardware and starter designs](docs/screenshots/all-shapes-catalog.png)
+
 ## Inspect before exporting
 
 Check dimensions, section views, volume and material-based mass estimates. The guided lessons walk through creating, measuring, saving and reopening a model, then exporting and reimporting an STL.
