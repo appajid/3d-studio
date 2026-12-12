@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 20
     env:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      ACCEPTANCE_DIR: ${{ runner.temp }}/studio-acceptance
+      ACCEPTANCE_DIR: ${{ github.workspace }}/.native-check
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
