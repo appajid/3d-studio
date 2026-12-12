@@ -24,12 +24,18 @@ import { bambuOfflineVersion } from "../print/bambu-preview";
 import { bambuRoutingArgs, defaultBambuApp, loadBambuPresets, normalizeBambuApp, verifyBambuApp } from "./bambu-offline";
 import crossBrandReference from "../../scripts/cross-brand-profile-sha256.json";
 import legacyReference from "../../scripts/orca-profile-sha256.json";
-import { readBounded, writeAtomic } from "./files";
+import { hashFile, readBounded, writeAtomic } from "./files";
 import { downloadAndInstallOrca, managedOrcaApp, managedOrcaBinary, verifyManagedOrcaApp } from "./orca-updates";
 import { runOrcaProcess, SliceCancelled } from "./orca-process";
 
 const reference = { ...legacyReference, ...crossBrandReference };
 const presetFolder = `orca-presets-${orcaVersion}`;
+// SHA-256 of the launcher and engine DLL in the official OrcaSlicer 2.5.3 x64 portable ZIP.
+// The GUI-subsystem launcher redirects --help output to a separate console on Windows.
+const windowsOrca253 = {
+  launcher: "6b13e24b2287644b23c99f8a8ec59c33b61148a17db4607b08d6e91c70a3ef29",
+  engine: "37ec1dafadef49b086c5ec443ddcc013d4ce9e689757e9448114c41f62bd4d94",
+};
 type Preset = keyof typeof reference;
 const presetKeys = Object.keys(legacyReference) as Preset[];
 type AppPreferences = { binary?: string; profiles?: string; bambuApp?: string; prusaApp?: string };
@@ -260,9 +266,15 @@ export class Slicer {
   }
   private async verifyBinary(binary: string, signal = new AbortController().signal, timeoutMs = 12_000) {
     const probe = await runOrcaProcess(binary, ["--help"], this.paths.workspace, signal, timeoutMs);
-    if (probe.code !== 0 || !probe.log.split("\n").some(line => line.trim() === `OrcaSlicer-${orcaVersion}:`)) {
-      throw new Error(`This release requires OrcaSlicer ${orcaVersion}.`);
+    if (probe.code === 0) {
+      if (probe.log.split("\n").some(line => line.trim() === `OrcaSlicer-${orcaVersion}:`)) return;
+      if (process.platform === "win32" && process.arch === "x64" && orcaVersion === "2.5.3") {
+        const launcher = await hashFile(binary).catch(() => undefined);
+        if (launcher === windowsOrca253.launcher &&
+            await hashFile(join(dirname(binary), "OrcaSlicer.dll")).catch(() => undefined) === windowsOrca253.engine) return;
+      }
     }
+    throw new Error(`This release requires OrcaSlicer ${orcaVersion}.`);
   }
 
   async status(printer?: unknown): Promise<EngineStatus> {

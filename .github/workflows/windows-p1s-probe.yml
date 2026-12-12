@@ -1,0 +1,53 @@
+name: Windows P1S follow-up candidate
+on:
+  push:
+    branches: [qa/windows-p1s-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 16
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      DEBUG: 'pw:browser'
+      ACCEPTANCE_DIR: ${{ github.workspace }}/.native-check
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stage the known app and verified OrcaSlicer files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/native-acceptance/prepare.py
+      - name: Build the corrected Windows package
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm run package
+          $configPath = Join-Path $env:ACCEPTANCE_DIR "config.json"
+          $config = Get-Content $configPath -Raw | ConvertFrom-Json
+          $config.binary = (Resolve-Path 'release/3D Studio-win32-x64/3D Studio.exe').Path
+          $config | ConvertTo-Json | Set-Content -Encoding utf8NoBOM $configPath
+      - name: Exercise the corrected app
+        timeout-minutes: 4
+        run: |
+          npm install --prefix scripts/native-acceptance --ignore-scripts --no-save playwright@1.58.2
+          node scripts/native-acceptance/check.mjs
+          python scripts/native-acceptance/verify.py
+      - name: Archive the unpublished package
+        run: |
+          $output = Join-Path $env:ACCEPTANCE_DIR "evidence/3D-Studio-Windows-x64-P1S-fix-candidate.zip"
+          Compress-Archive -Path 'release/3D Studio-win32-x64' -DestinationPath $output
+          Get-FileHash -Algorithm SHA256 $output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-windows-p1s-fix
+          path: ${{ env.ACCEPTANCE_DIR }}/evidence
