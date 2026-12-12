@@ -32,11 +32,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install Linux OpenGL runtime
+      - name: Install Linux slicer desktop libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libopengl0 libglu1-mesa
+          sudo apt-get install -y -qq libopengl0 libglu1-mesa libwebkit2gtk-4.1-0
       - name: Prepare release archive and slicer
         env:
           GH_TOKEN: ${{ github.token }}
