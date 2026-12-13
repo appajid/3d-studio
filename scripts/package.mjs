@@ -11,6 +11,9 @@ const targetPlatform = process.env.STUDIO_PLATFORM ?? process.platform;
 const targetArch = process.env.STUDIO_ARCH ?? process.arch;
 try {
   await copyFile("LICENSE", join(staging, "LICENSE"));
+  for (const notice of ["dabblecad-2.0.0.NOTICE", "occt-d2abb6d-LGPL-EXCEPTION.txt", "SOURCE-REFERENCES.md"]) {
+    await copyFile(join("licenses", notice), join(staging, notice));
+  }
   await cp("dist", join(staging, "dist"), { recursive: true });
   const notices = [];
   const packages = JSON.parse(await readFile("dist/dependency-packages.json", "utf8"));

@@ -1,0 +1,7 @@
+# Third-party notices and source references
+
+- **3D Studio** is distributed under MIT. The app archive includes its license and bundled dependency notices.
+- **DabbleCAD** primitive and edge-treatment code was adapted from v2.0.0. The license and upstream NOTICE accompany this package. [Exact upstream release source](https://github.com/DJMcNewgent/DabbleCAD/tree/v2.0.0)
+- **Electron 44.9.2 and Chromium** use the license and Chromium notices from the exact Electron runtime distribution matching this platform. [Runtime release](https://github.com/electron/electron/releases/tag/v44.9.2)
+- **STEP import** uses the occt-import-js 0.0.23 JavaScript and WebAssembly build. The app archive contains the wrapper license and OCCT LGPL 2.1 text. The accompanied OCCT exception is from the OCCT commit pinned by the wrapper. The wrapper carries the WebAssembly build instructions and references the OCCT submodule. [Exact wrapper source and build instructions](https://github.com/kovacsv/occt-import-js/tree/c2148e54b456b571238d35cac037d304053d64b2) · [Pinned OCCT source](https://github.com/Open-Cascade-SAS/OCCT/tree/d2abb6d844231cb8f29be6894440874a4700e4a5)
+- **OrcaSlicer 2.5.3** is a separate upstream download. The preset helper retrieves data from the pinned upstream tree and checks each staged snapshot against the release manifests. The app and installer ship no OrcaSlicer executable or staged preset copies. [Official OrcaSlicer downloads](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.3)
