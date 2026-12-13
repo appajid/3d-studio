@@ -55,6 +55,11 @@ try {
   for (const path of paths) {
     if (process.platform === "darwin" && targetPlatform === "darwin") {
       const bundle = join(path, `${project.productName}.app`);
+      // Keep the runtime notices with the app when the .app is archived on its own.
+      const runtimeNotices = join(bundle, "Contents", "Resources", "runtime-notices");
+      await mkdir(runtimeNotices);
+      await copyFile(join(path, "LICENSE"), join(runtimeNotices, "Electron-LICENSE.txt"));
+      await copyFile(join(path, "LICENSES.chromium.html"), join(runtimeNotices, "Chromium-LICENSES.html"));
       execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle], { stdio: "inherit" });
       execFileSync("codesign", ["--verify", "--deep", "--strict", bundle], { stdio: "inherit" });
     }
