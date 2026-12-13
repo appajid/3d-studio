@@ -1,6 +1,7 @@
 """Create installer QA artifacts and exercise the real OS installation path."""
 from hashlib import file_digest
 from pathlib import Path
+from struct import unpack_from
 from zipfile import ZipFile
 from urllib.request import Request, urlopen
 import json
@@ -27,6 +28,29 @@ def run(*args, check=True):
     return result.returncode
 
 
+def add_notices(directory):
+    target = directory / "third-party"
+    target.mkdir()
+    licenses = recipe.parents[1] / "licenses"
+    for filename in ("dabblecad-2.0.0.txt", "dabblecad-2.0.0.NOTICE",
+            "occt-d2abb6d-LGPL-EXCEPTION.txt", "SOURCE-REFERENCES.md"):
+        shutil.copyfile(licenses / filename, target / filename)
+
+
+def certificate_table(executable):
+    with executable.open("rb") as stream:
+        stream.seek(0x3c)
+        offset, = unpack_from("<I", stream.read(4))
+        stream.seek(offset)
+        assert stream.read(4) == b"PE\0\0"
+        stream.seek(offset + 24)
+        magic, = unpack_from("<H", stream.read(2))
+        assert magic in (0x10b, 0x20b)
+        stream.seek(offset + 24 + (112 if magic == 0x20b else 96) + 8 * 4)
+        address, size = unpack_from("<II", stream.read(8))
+        return bool(address and size)
+
+
 if sys.platform == "darwin":
     machine = platform.machine()
     electron = f"electron-v44.9.2-darwin-{machine}.zip"
@@ -47,6 +71,7 @@ if sys.platform == "darwin":
     with ZipFile(downloaded) as upstream:
         (payload / "Electron-LICENSE.txt").write_bytes(upstream.read("LICENSE"))
         (payload / "Chromium-LICENSES.html").write_bytes(upstream.read("LICENSES.chromium.html"))
+    add_notices(payload)
     destination = Path("/Applications/3D Studio")
     package = packages / f"3D-Studio-0.7.7-macOS-{machine}-unsigned.pkg"
     run("pkgbuild", "--root", payload, "--identifier", "org.threedstudio.installer.qa",
@@ -59,17 +84,21 @@ if sys.platform == "darwin":
     run("spctl", "--assess", "--type", "execute", "--verbose=4", installed.parents[2], check=False)
     assert (destination / "Electron-LICENSE.txt").stat().st_size
     assert (destination / "Chromium-LICENSES.html").stat().st_size
+    assert (destination / "third-party/dabblecad-2.0.0.NOTICE").stat().st_size
 elif sys.platform == "win32":
     inno = Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
     if not inno.is_file():
         run("choco", "install", "innosetup", "--yes", "--no-progress")
+    add_notices(binary.parent)
     run(inno, f"/DSourceDir={binary.parent}", f"/DOutputDir={packages}", recipe / "setup.iss")
     package = packages / "3D-Studio-0.7.7-Windows-x64-unsigned-setup.exe"
     run(package, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-")
     installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/3D Studio/3D Studio.exe"
-    os.environ["INSTALLER_SIGNATURE_TARGET"] = str(package)
-    run("powershell", "-NoProfile", "-Command",
-        "Get-AuthenticodeSignature -LiteralPath $env:INSTALLER_SIGNATURE_TARGET | Select-Object Status | Format-List")
+    for executable in (package, installed):
+        has_certificate = certificate_table(executable)
+        log.write(f"{executable.name} Authenticode certificate table present: {has_certificate}\n")
+        assert not has_certificate, executable
+    assert (installed.parent / "third-party/dabblecad-2.0.0.NOTICE").stat().st_size
     assert (installed.parent / "LICENSE").stat().st_size
     assert (installed.parent / "LICENSES.chromium.html").stat().st_size
 else:
@@ -78,6 +107,11 @@ else:
     target = payload / "opt/three-d-studio"
     target.parent.mkdir()
     shutil.copytree(binary.parent, target, symlinks=True)
+    add_notices(target)
+    for item in [target, *target.rglob("*")]:
+        if not item.is_symlink():
+            mode = item.stat().st_mode
+            item.chmod(0o755 if item.is_dir() or mode & 0o111 else 0o644)
     (target / "chrome-sandbox").chmod(0o4755)
     control = payload / "DEBIAN"
     control.mkdir()
