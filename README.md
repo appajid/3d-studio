@@ -2,7 +2,7 @@
 
 **Design, inspect, prepare, slice and preview prints in one desktop app.** 3D Studio brings the entire workflow into one editable project. Move from **Design** to **Prepare** and **Print Setup** without switching apps or exporting a model just to load it into a separate slicer.
 
-[Download the cross-platform prerelease](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1) · [Install and test guide](https://github.com/appajid/3d-studio/releases/download/v0.7.7-rc1/INSTALL-AND-TEST.md) · [User guide](docs/user-guide.md) · [Report an issue](https://github.com/appajid/3d-studio/issues/new)
+[Download the cross-platform prerelease](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1) · [Download the Windows P1S fix](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1-windows-fix) · [Install and test guide](https://github.com/appajid/3d-studio/releases/download/v0.7.7-rc1/INSTALL-AND-TEST.md) · [User guide](docs/user-guide.md) · [Report an issue](https://github.com/appajid/3d-studio/issues/new)
 
 ![Design workspace showing a practice box, the guided lesson and exact dimension controls](docs/screenshots/design-workspace.png)
 
@@ -33,7 +33,7 @@ For the verified Bambu Lab P1S workflow, install OrcaSlicer 2.5.3 once. 3D Studi
 
 ## Availability
 
-**v0.7.7-rc1** includes builds for **Apple Silicon Macs, Intel Macs, Windows x64, and Linux x64**. Fresh-account launch, guided VoiceOver, and the offline P1S workflow passed on Apple Silicon. The other three builds are available for native testing. The macOS bundles are ad hoc signed and the Windows executable is unsigned. See the [GitHub release](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1) for platform-specific verification and downloads.
+**v0.7.7-rc1** includes builds for **Apple Silicon Macs, Intel Macs, Windows x64, and Linux x64**. Fresh-account launch, guided VoiceOver, and the offline P1S workflow passed on Apple Silicon. Launch, save, reopen, and offline P1S export also passed on Intel macOS and Ubuntu x64 with the documented runtime setup. For Windows x64, those checks passed on the [Windows P1S fix](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1-windows-fix). The macOS bundles are ad hoc signed and the Windows executable is unsigned. See the [GitHub release](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1) for platform-specific verification and downloads.
 
 ## Run from source
 
