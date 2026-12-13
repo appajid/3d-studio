@@ -39,7 +39,7 @@ try {
     arch: process.arch, electron: process.versions.electron, appVersion: app.getVersion(),
     packaged: app.isPackaged, profile: app.getPath('userData'), path: process.execPath,
   }));
-  assert.equal(actual.arch, 'x64');
+  assert.equal(actual.arch, config.expectedArch ?? "x64");
   assert.equal(actual.appVersion, '0.7.7');
   assert.equal(actual.packaged, true);
   assert.equal(await realpath(actual.profile), await realpath(config.profile));

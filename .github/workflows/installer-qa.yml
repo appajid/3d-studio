@@ -1,0 +1,64 @@
+name: Public installer qualification
+on:
+  push:
+    branches: [qa/public-installer-8-4]
+permissions:
+  contents: read
+jobs:
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: mac-arm64
+          - runner: macos-15-intel
+            target: mac-x64
+          - runner: windows-2025
+            target: windows-x64
+          - runner: ubuntu-24.04
+            target: ubuntu-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      DEBUG: 'pw:browser'
+      ACCEPTANCE_DIR: ${{ github.workspace }}/.native-check
+      INSTALLER_QA: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Ubuntu desktop runtime
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libopengl0 libglu1-mesa libwebkit2gtk-4.1-0
+      - name: Stage approved app archive, OrcaSlicer and reviewed presets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/native-acceptance/prepare.py
+      - name: Build and install the QA package
+        run: python scripts/installer-qa/install.py
+      - name: Install automation dependency
+        run: npm install --prefix scripts/native-acceptance --ignore-scripts --no-save playwright@1.58.2
+      - name: Verify installed app on macOS and Windows
+        if: runner.os != 'Linux'
+        timeout-minutes: 5
+        run: node scripts/native-acceptance/check.mjs
+      - name: Verify installed app on Ubuntu
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: xvfb-run -a node scripts/native-acceptance/check.mjs
+      - name: Verify saved files and offline P1S output
+        run: python scripts/native-acceptance/verify.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-check-${{ matrix.target }}
+          path: ${{ env.ACCEPTANCE_DIR }}/evidence
+          if-no-files-found: warn

@@ -3,6 +3,7 @@ from hashlib import file_digest
 from pathlib import Path
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -50,7 +51,16 @@ def download(base, name, expected):
 
 
 suffix, studio_sha = studio_names[sys.platform]
-studio = download(studio_url, f"3D-Studio-v0.7.7-rc1-{suffix}", studio_sha)
+studio_file = f"3D-Studio-v0.7.7-rc1-{suffix}"
+if os.environ.get("INSTALLER_QA") == "1":
+    if sys.platform == "win32":
+        studio_url = "https://github.com/appajid/3d-studio/releases/download/v0.7.7-rc1-windows-fix/"
+        studio_file = "3D-Studio-v0.7.7-rc1-windows-fix-Windows-x64.zip"
+        studio_sha = "593df8a930e8a6ae1faa5f366bf1b5cb432b2e6feafdd20dfb51a9b0f901e9dd"
+    elif sys.platform == "darwin" and platform.machine() == "arm64":
+        studio_file = "3D-Studio-v0.7.7-rc1-macOS-arm64.zip"
+        studio_sha = "bc20c1e4b0c4d1bb339e2226eddca64b86151b278681350416dadc62067dfb8d"
+studio = download(studio_url, studio_file, studio_sha)
 orca = download(orca_url, *orca_names[sys.platform])
 app = root / "app"
 app.mkdir()
