@@ -2951,29 +2951,29 @@ function Studio() {
         setError("");
         return;
       }
+      // An open dialog owns the keyboard. Shortcuts must not change the design behind it.
+      if (document.querySelector("dialog[open]")) return;
       const typing = isTextEditing(event.target);
       if (event.metaKey || event.ctrlKey) {
         if (key === "s") { event.preventDefault(); save(event.shiftKey); }
         if (key === "o") { event.preventDefault(); openOrNew("open"); }
         if (key === "z" && !typing) { event.preventDefault(); revert(event.shiftKey); }
         if (key === "d" && !typing && workspace === "create" && selected && selection.length === 1 &&
-            !event.repeat && !document.querySelector("dialog[open]")) {
+            !event.repeat) {
           event.preventDefault();
           duplicateSelection(event.shiftKey ? "in-place" : duplicateStep ? "repeat" : "beside");
         }
-        if (key === "b" && !typing && workspace === "create" && !event.altKey && !event.repeat &&
-            !document.querySelector("dialog[open]")) {
+        if (key === "b" && !typing && workspace === "create" && !event.altKey && !event.repeat) {
           const action = event.shiftKey ? canUnbundle && unbundleSelection : canBundle && bundleSelection;
           if (action) { event.preventDefault(); action(); }
         }
         if (key === "y" && !typing) { event.preventDefault(); revert(true); }
       } else if (!typing) {
-        if ((key === "delete" || key === "backspace") && selection.length && !document.querySelector("dialog[open]")) {
+        if ((key === "delete" || key === "backspace") && selection.length) {
           if (canEditSelection) { event.preventDefault(); deleteDesignSelection(); }
           else if (workspace !== "create" && selection.length === 1) { event.preventDefault(); remove(); }
         }
-        if (key === "t" && !event.altKey && !event.repeat && canToggleTransparency && !pendingShape &&
-            !document.querySelector("dialog[open]")) {
+        if (key === "t" && !event.altKey && !event.repeat && canToggleTransparency && !pendingShape) {
           event.preventDefault();
           toggleSelectionTransparency();
         }

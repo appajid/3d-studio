@@ -492,6 +492,7 @@ app.on("will-quit", event => {
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 
 function createWindow() {
+  slicer.reopen();
   window = new BrowserWindow({
     title: "3D Studio", width: 1300, height: 850, minWidth: 740, minHeight: 560,
     backgroundColor: "#f3f3f3", show: false, autoHideMenuBar: true,

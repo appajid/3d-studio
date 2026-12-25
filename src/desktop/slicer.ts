@@ -698,6 +698,8 @@ export class Slicer {
       if (this.requireExportable(id) !== result) throw new Error("The slice changed. Generate a new preview first.");
     });
   }
+  // macOS keeps the app running after its window closes, so a new window needs the slicer again.
+  reopen() { this.closing = false; }
   async close() {
     this.closing = true;
     const update = this.orcaUpdate;

@@ -58,6 +58,8 @@ export function textShapes(text, fontName, size = 10, align = 'left', localBytes
       }
     }
   });
+  // Some fonts keep stray anchor points as contours. They enclose nothing and break triangulation.
+  shapePath.subPaths = shapePath.subPaths.filter((path) => Math.abs(THREE.ShapeUtils.area(path.getPoints())) > 1e-9);
   if (!shapePath.subPaths.length) return [];
   return shapePath.toShapes();
 }

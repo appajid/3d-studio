@@ -909,6 +909,29 @@ endsolid sample
   const encode = input => new TextEncoder().encode(input);
   assert.deepEqual(api.parseStl(encode(lines)).dimensionsMm, [1, 1, 1]);
   assert.throws(() => api.parseStl(encode(lines.replace("vertex 0 0 0", "vertex invalid"))), /invalid/);
+  const { positions } = api.parseStl(encode(lines));
+  for (const normal of ["nan nan nan", "-nan -nan -nan", "-nan(ind) inf -inf"]) {
+    assert.deepEqual(api.parseStl(encode(lines.replace(/normal[^\n]*/, `normal ${normal}`))).positions, positions);
+  }
+  const twice = api.parseStl(encode(lines.trim() + "\n" + lines.trim().replaceAll("sample", "second part")));
+  assert.equal(twice.positions.length, positions.length * 2);
+  assert.deepEqual(api.parseStl(encode(lines.replaceAll("\n", "\r\n"))).positions, positions);
+  for (const broken of [lines.replace(/endsolid[^\n]*/, ""), lines + "stray text", lines + "solid cut\nfacet normal 0 0 1\n"]) {
+    assert.throws(() => api.parseStl(encode(broken)), /invalid/);
+  }
+});
+
+test("binary STL accepts trailing padding but rejects a wrong triangle count", () => {
+  const bytes = api.exportStl([api.createPrimitive("box", fixture(), objectId)], {});
+  const { positions } = api.parseStl(bytes);
+  const padded = (length, value = 0) => {
+    const output = new Uint8Array(bytes.length + length).fill(value);
+    output.set(bytes);
+    return output;
+  };
+  for (const input of [padded(2, 7), padded(512)]) assert.deepEqual(api.parseStl(input).positions, positions);
+  assert.throws(() => api.parseStl(padded(50, 7)), /invalid/);
+  assert.throws(() => api.parseStl(bytes.slice(0, -1)), /invalid/);
 });
 
 test("a failed atomic commit preserves the previous file", async () => {

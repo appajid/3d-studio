@@ -46,26 +46,45 @@ function readGroupFaces(bytes: Uint8Array, count: number) {
   return members;
 }
 
+const stlNumber = "[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?";
+// Exporters write undefined normals for sliver triangles. Normals are recomputed, so any are accepted.
+const stlNormal = `(?:${stlNumber}|[+-]?(?:nan(?:\\([^)\\s]*\\))?|inf(?:inity)?))`;
+
+function binaryStl(bytes: Uint8Array) {
+  if (bytes.length < stlHeaderBytes) return undefined;
+  const count = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(80, true);
+  const length = stlHeaderBytes + count * stlFacetBytes;
+  if (length === bytes.length) return bytes;
+  if (!count || length > bytes.length) return undefined;
+  // Some exporters append a few bytes or zero padding. More data than that means the count is wrong.
+  const extra = bytes.subarray(length);
+  return extra.length < stlFacetBytes || extra.every(value => value === 0) ? bytes.slice(0, length) : undefined;
+}
+
+function asciiStl(bytes: Uint8Array) {
+  const facet = new RegExp(
+    `facet\\s+normal(?:\\s+${stlNormal}){3}\\s+outer\\s+loop((?:\\s+vertex(?:\\s+${stlNumber}){3}){3})\\s+endloop\\s+endfacet`, "gi");
+  const points: number[] = [];
+  const outline = new TextDecoder().decode(bytes).trim().replace(facet, (_facet, vertices: string) => {
+    for (const value of vertices.match(new RegExp(`(?<=\\s)${stlNumber}(?=\\s|$)`, "g"))!) points.push(Number(value));
+    return "";
+  });
+  // Only the wrappers of one or more solids may remain once the triangles are removed.
+  if (!points.length || !/^(?:solid[^\r\n]*[\r\n]\s*endsolid[^\r\n]*(?:[\r\n]\s*|$))+$/i.test(outline)) {
+    throw new Error("The STL file is incomplete or contains invalid triangles.");
+  }
+  return new BufferGeometry().setAttribute("position", new Float32BufferAttribute(points, 3));
+}
+
 export function parseStl(bytes: Uint8Array): MeshData {
   if (bytes.byteLength < 15 || bytes.byteLength > maxModelBytes) {
     throw new Error("Choose a nonempty STL file smaller than 36 MiB.");
   }
   const source = new Uint8Array(bytes);
-  const binary = source.length >= 84 &&
-    84 + new DataView(source.buffer).getUint32(80, true) * 50 === source.length;
-  if (!binary) {
-    const ascii = new TextDecoder().decode(source);
-    const number = "[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?";
-    const facet = new RegExp(
-      `facet\\s+normal(?:\\s+${number}){3}\\s+outer\\s+loop(?:\\s+vertex(?:\\s+${number}){3}){3}\\s+endloop\\s+endfacet`, "gi");
-    const body = ascii.trim().match(/^solid[^\r\n]*(?:\r?\n|\r)([\s\S]*?)\bendsolid[^\r\n]*$/i);
-    if (!body || !body[1].trim() || body[1].replace(facet, "").trim()) {
-      throw new Error("The STL file is incomplete or contains invalid triangles.");
-    }
-  }
+  const binary = binaryStl(source);
   let geometry: BufferGeometry | undefined;
   try {
-    geometry = new STLLoader().parse(source.buffer);
+    geometry = binary ? new STLLoader().parse(binary.buffer as ArrayBuffer) : asciiStl(source);
     const values = geometry.getAttribute("position");
     if (!values || !values.count || values.count % 3 ||
         !values.array.every(value => Number.isFinite(value) && Math.abs(value) <= maxCoordinate)) {
@@ -80,7 +99,7 @@ export function parseStl(bytes: Uint8Array): MeshData {
     if (values.count / 3 > maxExportTriangles) throw new Error("This STL contains too many triangles.");
     const center = bounds.getCenter(new Vector3());
     geometry.translate(-center.x, -center.y, -center.z);
-    const groupFaceMembers = binary && readGroupFaces(source, values.count / 3);
+    const groupFaceMembers = binary && readGroupFaces(binary, values.count / 3);
     return { positions: new Float32Array(values.array), dimensionsMm: dimensions.toArray(),
       ...(groupFaceMembers ? { groupFaceMembers } : {}) };
   } finally {

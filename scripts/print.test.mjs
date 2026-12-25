@@ -1278,3 +1278,24 @@ test("unverified slicer updates cannot publish a managed installation", async ()
     assert.deepEqual(await readdir(root), ["unverified.dmg"]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("the slicer can prepare its engine again after a macOS window closes and reopens", async t => {
+  const work = await mkdtemp(join(tmpdir(), "studio-reopen-"));
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  const request = globalThis.fetch;
+  const service = new api.Slicer({ display: work, workspace: work, preferences: join(work, "prefs.json"),
+    worker: "", managedOrca: join(work, "engines") });
+  t.after(async () => {
+    await service.close();
+    globalThis.fetch = request;
+    Object.defineProperty(process, "platform", platform);
+    await rm(work, { recursive: true, force: true });
+  });
+  globalThis.fetch = () => Promise.reject(new Error("offline test"));
+  Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+  service.binary = () => Promise.reject(new Error("No engine installed."));
+  await service.close();
+  assert.equal((await service.status("p1s")).updating, undefined);
+  service.reopen();
+  assert.equal((await service.status("p1s")).updating, true);
+});
