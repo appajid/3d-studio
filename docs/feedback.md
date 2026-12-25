@@ -1,13 +1,13 @@
-# Tester feedback for 3D Studio v0.7.7-rc1
+# Tester feedback for 3D Studio v0.8.0-rc1
 
 Copy the relevant fields below into a GitHub issue. One report per issue makes it easier to follow. Written observations are sufficient. GitHub issues and attachments are public. Share sample projects or screenshots only if they are safe to publish. [Open an issue](https://github.com/appajid/3d-studio/issues/new)
 
 ## Test setup
 
-- Mac model and macOS version
-- New or existing macOS account
+- Computer model and operating system version
+- New or existing user account
 - Did the checksum check pass?
-- Did the app open to an empty Design workspace? Include the exact wording of any macOS alert.
+- Did the app open to an the welcome screen? Include the exact wording of any warning.
 
 ## Guided workflow
 

@@ -1,17 +1,37 @@
-# 3D Studio v0.7.7-rc1
+**Design it, check it and print it in one app.** This prerelease adds AI Studio, a simpler way in for beginners, and printing that sets itself up. It is for testing: please keep copies of important projects.
 
-Public prerelease for Apple Silicon Macs · December 13, 2026
+### New since v0.7.7-rc1
 
-This build gives early testers a local workflow for designing a part, inspecting it, saving an editable project and preparing it for printing.
+- **Three studios**: Design Studio, AI Studio and Print Studio work on the same project.
+- **Three levels**: Beginner uses plain words and fewer tools, Intermediate adds exact control, and Advanced shows everything. Switch at any time.
+- **AI Studio**: pick a ready-made design and adjust its sizes, or describe a part in your own words. Designs can come as separate parts that fit together. Describing a part is optional, needs the internet and uses your own key. Google Gemini and OpenRouter have free options.
+- **See it for real**: view a design in a drawing room, on a desk, in a kitchen, on a wall, outdoors or in your own photo. Watch it go together, or look at each part alone.
+- **Cost estimate**: material, electricity, machine time and design time, with prices saved in the project if you want.
+- **Printing sets itself up**: the app downloads OrcaSlicer 2.5.3 and its printer settings once (about 200 MB, or 365 MB on a Mac) and checks every file.
+- **Crash recovery**: unsaved work is copied automatically and offered back.
+- The Windows printing fix from v0.7.7-rc1-windows-fix is included.
 
-- **Design** includes editable shape presets, face-aligned sketching with exact dimensions, linked Assets components and editable linear and circular patterns.
-- **Guided lessons** cover creating and measuring a solid, saving and reopening the project, and checking dimensions after STL reimport.
-- **Print Setup** supports offline P1S layer preview and local G-code export with the separate OrcaSlicer 2.5.3 installation and pinned presets.
+### Downloads
 
-## Verified for this beta
+| Computer | File |
+| --- | --- |
+| Mac with Apple Silicon (M1 or newer) | `3D-Studio-v0.8.0-rc1-macOS-arm64.zip` |
+| Mac with Intel | `3D-Studio-v0.8.0-rc1-macOS-x64.zip` |
+| Windows, 64-bit | `3D-Studio-v0.8.0-rc1-Windows-x64.zip` |
+| Linux, 64-bit | `3D-Studio-v0.8.0-rc1-Linux-x64.tar.gz` |
 
-First launch reached Design from a fresh macOS account on an Apple Silicon Mac mini running macOS 27.0.1. The guided VoiceOver checks passed, including the next Tab destination after the save and inspection transitions. The practice box and its STL measured **40 × 24 × 26 mm**, and Inspect reported **24,960 mm³**. The offline P1S workflow produced a **130-layer** preview and a local G-code export.
+Your computer will warn you the first time, because the apps are not signed with a paid developer certificate. `INSTALL.md` below shows how to open them. `SHA256SUMS.txt` lets you check a download.
 
-Hardware verification for the P2S, X2D and H2 family, and cross-brand connection and monitoring, remain open. This prerelease’s P1S test covers local preparation through export. The app is ad hoc signed, so macOS may block a downloaded copy.
+### What was checked
 
-[Install steps](install.md) · [Feedback instructions](feedback.md)
+Each app here was opened on its own kind of computer (macOS 15 on Apple Silicon and Intel, Windows Server 2025, Ubuntu 24.04) and used from start to finish: a two-part design, assembly view, save and reopen, first-time printing setup, slicing for the Bambu Lab P1S and saving the print file.
+
+Not checked in this build: sending jobs to real printers, a physical print, and separate-part designs from a live AI service. Please check the first print closely.
+
+### Known limits
+
+- Resin printers, the Prusa MK4S MMU3 and the Prusa XL need the official PrusaSlicer 2.9.7, on Mac or Windows. They are not available on Linux.
+- Bambu Lab P3C and H3C need Bambu Studio 2.9.2 on an Apple Silicon Mac.
+- Ubuntu needs a few extra packages, listed in `INSTALL.md`.
+
+[User guide](https://github.com/appajid/3d-studio/blob/v0.8.0-rc1/docs/user-guide.md) · [Report a problem](https://github.com/appajid/3d-studio/issues/new)

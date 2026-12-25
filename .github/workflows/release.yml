@@ -1,0 +1,106 @@
+name: Release
+# Builds and checks the app on each kind of computer. A version tag also publishes it.
+on:
+  push:
+    branches: ['release/**']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, name: macOS-arm64, folder: 3D Studio-darwin-arm64 }
+          - { runner: macos-15-intel, name: macOS-x64, folder: 3D Studio-darwin-x64 }
+          - { runner: windows-2025, name: Windows-x64, folder: 3D Studio-win32-x64 }
+          - { runner: ubuntu-24.04, name: Linux-x64, folder: 3D Studio-linux-x64 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      CHECK_DIR: ${{ github.workspace }}/.qa-release
+      ARCHIVE: 3D-Studio-v0.8.0-rc1-${{ matrix.name }}.${{ matrix.name == 'Linux-x64' && 'tar.gz' || 'zip' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libopengl0 libglu1-mesa libwebkit2gtk-4.1-0
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run package
+      - name: Archive the app
+        run: |
+          mkdir -p out unpacked "$CHECK_DIR"
+          if [ "$RUNNER_OS" = macOS ]; then
+            ditto -c -k --keepParent "release/${{ matrix.folder }}/3D Studio.app" "out/$ARCHIVE"
+            ditto -x -k "out/$ARCHIVE" unpacked
+            codesign --verify --deep --strict "unpacked/3D Studio.app"
+            echo "APP=$PWD/unpacked/3D Studio.app/Contents/MacOS/3D Studio" >> "$GITHUB_ENV"
+          elif [ "$RUNNER_OS" = Windows ]; then
+            7z a -bd -tzip "out/$ARCHIVE" "./release/${{ matrix.folder }}" > /dev/null
+            7z x -bd -ounpacked "out/$ARCHIVE" > /dev/null
+            echo "APP=$(cygpath -w "$PWD/unpacked/${{ matrix.folder }}/3D Studio.exe")" >> "$GITHUB_ENV"
+          else
+            # Chromium's sandbox helper cannot start from a path that contains spaces.
+            mv "release/${{ matrix.folder }}" release/3d-studio
+            mv "release/3d-studio/3D Studio" release/3d-studio/3d-studio
+            tar -czf "out/$ARCHIVE" -C release 3d-studio
+            tar -xzf "out/$ARCHIVE" -C unpacked
+            sudo chown root:root unpacked/3d-studio/chrome-sandbox
+            sudo chmod 4755 unpacked/3d-studio/chrome-sandbox
+            echo "APP=$PWD/unpacked/3d-studio/3d-studio" >> "$GITHUB_ENV"
+          fi
+      - name: Use the finished app like a new user
+        timeout-minutes: 15
+        run: |
+          npm install --prefix scripts/release-check --ignore-scripts --no-save --no-package-lock playwright@1.58.2
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1400x950x24" node scripts/release-check/check.mjs
+          else node scripts/release-check/check.mjs; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-${{ matrix.name }}
+          path: ${{ env.CHECK_DIR }}/evidence
+          include-hidden-files: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.name }}
+          path: out/
+          compression-level: 0
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          path: out
+          merge-multiple: true
+      - name: Publish the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd out && sha256sum 3D-Studio-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          test "$(ls out/3D-Studio-* | wc -l)" = 4
+          cp docs/install.md out/INSTALL.md
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --prerelease \
+            --title "3D Studio $GITHUB_REF_NAME · Three Studios and AI" --notes-file docs/release-notes.md

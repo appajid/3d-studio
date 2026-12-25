@@ -6,3 +6,4 @@ release/
 .package-*/
 .qa-*/
 orca-presets-2.5.3/
+scripts/release-check/node_modules/

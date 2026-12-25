@@ -1,24 +1,40 @@
-# Install 3D Studio v0.7.7-rc1
+# Install 3D Studio v0.8.0-rc1
 
-This prerelease is for Apple Silicon Macs. Download the application ZIP and `SHA256SUMS.txt` from the [GitHub release](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1) and put them in the same folder. The tester kit contains a copy of these instructions and the preset setup files.
+Download the file for your computer from the [release page](https://github.com/appajid/3d-studio/releases/tag/v0.8.0-rc1). The apps are not signed with a paid developer certificate, so your computer will warn you the first time. Only continue if you downloaded the file from that page.
 
-1. Open Terminal in the folder containing the beta files and run the command below. Each listed file should report `OK`.
+## Mac
 
-   ```sh
-   shasum -a 256 -c SHA256SUMS.txt
-   ```
+1. Choose **macOS-arm64** for Apple Silicon (M1 or newer) or **macOS-x64** for Intel. The Apple menu → **About This Mac** shows which you have.
+2. Double-click the ZIP and move **3D Studio** to Applications.
+3. Open it. When macOS blocks it, go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. [Apple's guide](https://support.apple.com/en-us/102445)
 
-2. In Finder, double-click **3D-Studio-v0.7.7-rc1-macOS-arm64.zip** to extract **3D Studio.app**. Keep the extracted beta in its own folder and open it there.
-3. The beta should open to an empty **Design** workspace on first launch. This build is ad hoc signed. If macOS blocks the app, record the exact dialog and report it using the feedback guide. [Apple guidance on opening apps](https://support.apple.com/en-us/102445)
-4. Open **Design → Guided lessons → Create your first model**. Save the project, reopen it, export the STL and reimport it on a blank plate. The practice box should measure **40 × 24 × 26 mm**. In **Measure a solid**, its volume should be **24,960 mm³**. [Tester feedback instructions](feedback.md)
+## Windows
 
-## Optional offline P1S preview
+1. Right-click the ZIP, choose **Extract All**, and open the new folder.
+2. Double-click **3D Studio.exe**. If Windows shows a blue warning, choose **More info → Run anyway**.
 
-1. Install **OrcaSlicer 2.5.3** in Applications from the macOS universal DMG. [Official OrcaSlicer 2.5.3 release](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.3)
-2. If you already have the verified preset folder, select it in Print Setup. Otherwise, extract the tester kit and run this command from its folder. From a source checkout, run it from the `docs` folder. It requires Python 3 and internet access to fetch and verify the pinned presets.
+Keep all the files in the folder together.
 
-   ```sh
-   python3 preset-setup/stage-orca-profiles.py --output orca-presets-2.5.3
-   ```
+## Linux (tested on Ubuntu 24.04)
 
-3. If prompted in **Print Setup**, use **Find OrcaSlicer** and **Choose preset folder**. Select the **Bambu Lab P1S** with a **0.4 mm** nozzle and **PLA**. Use **Generate layer preview**, then **Export G-code** to save locally. The reference box produced **130 layers** with the verified settings. Stop after local export. Do not send the file to a printer or start a print.
+```sh
+sudo apt-get install libopengl0 libglu1-mesa libwebkit2gtk-4.1-0
+tar -xzf 3D-Studio-v0.8.0-rc1-Linux-x64.tar.gz
+sudo chown root:root 3d-studio/chrome-sandbox
+sudo chmod 4755 3d-studio/chrome-sandbox
+./3d-studio/3d-studio
+```
+
+Keep the folder somewhere without spaces in its path.
+
+## First steps
+
+1. Choose **Beginner**, **Intermediate** or **Advanced**.
+2. Open **AI Studio** and try **Box with a lid**, or build a shape in **Design Studio**.
+3. In **Print Studio**, choose your printer. The first time, the app downloads and checks its printing engine (about 200 MB, or 365 MB on a Mac). After that, printing setup works offline.
+
+Resin printers, the Prusa MK4S MMU3 and the Prusa XL also need the official PrusaSlicer 2.9.7, on Mac or Windows.
+
+## Check a download (optional)
+
+Put `SHA256SUMS.txt` beside the file. On a Mac run `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`; on Linux run `sha256sum -c SHA256SUMS.txt --ignore-missing`. In Windows PowerShell, run `Get-FileHash` on the file and compare the result with the list.
