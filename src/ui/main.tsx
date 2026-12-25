@@ -24,6 +24,7 @@ import type { CameraView } from "./viewport-camera";
 import { explodedPartCount, explodedSources } from "../create/exploded-view";
 import { ExplodedViewDialog, type ExplodedViewData } from "./exploded-view-dialog";
 import { TurntableDialog } from "./turntable-dialog";
+import { prepareShowcase, ShowcaseDialog, type ShowcaseData } from "./showcase-dialog";
 import type { Turntable } from "./viewport-turntable";
 import { packingUnits, type PackingSettings } from "../create/packing";
 import { PackingDialog } from "./packing-dialog";
@@ -205,6 +206,7 @@ function Studio() {
   const [revolveEditor, setRevolveEditor] = useState<{ revolve: Revolve; target?: ObjectNode; member?: boolean; placement?: PlacementTarget }>();
   const previewRef = useRef<ViewportPreview>(null);
   const [animationOpen, setAnimationOpen] = useState(false);
+  const [showcase, setShowcase] = useState<ShowcaseData>();
   const [explodedDraft, setExplodedDraft] = useState<ExplodedViewData>();
   const [turntableDraft, setTurntableDraft] = useState<{ view: Turntable; failure?: string }>();
   const [drawingSheet, setDrawingSheet] = useState(false);
@@ -2966,6 +2968,14 @@ function Studio() {
       setExplodedDraft({ assembled, parts, bounds, meshes, plate: stagePlate, diameter: roundBed });
     });
   }
+  function openShowcase() {
+    if (workspace !== "create" || comparison || busyRef.current) return;
+    const draft = aiActive ? ai.preview : undefined;
+    const shown = draft ? [draft.object] : previewObjects;
+    if (!shown.length) return;
+    void perform("Getting your design ready to view…", async () =>
+      setShowcase(await prepareShowcase(draft?.object.name ?? (draftTitle.trim() || "Design"), shown, draft ? aiMeshes : meshes, stagePlate)));
+  }
   function openTurntable() {
     if (workspace !== "create" || comparison || !previewObjects.length || busyRef.current) return;
     try {
@@ -3647,6 +3657,8 @@ function Studio() {
               {all && canMeasureClearance && <button type="button" aria-pressed={Boolean(activeClearance)}
                 disabled={Boolean(busy || placingShape)} onClick={toggleClearance}>Clearance</button>}
             </div>}
+            {previewObjects.length > 0 && <button type="button" disabled={Boolean(busy || comparison || placingShape)}
+              onClick={openShowcase}>See it for real</button>}
             {all && explodedPartCount(previewObjects) > 1 && <button type="button" disabled={Boolean(busy || comparison)}
               onClick={openExplodedView}>Exploded view</button>}
             {all && previewObjects.length > 0 && <button type="button" disabled={Boolean(busy || comparison)} onClick={openTurntable}>Turntable</button>}
@@ -3849,7 +3861,7 @@ function Studio() {
       </section>
 
       {aiActive ? <aside className="properties" aria-label="AI design">
-        <AiDesign ai={ai} busy={Boolean(busy)} accept={acceptAi} />
+        <AiDesign ai={ai} busy={Boolean(busy)} accept={acceptAi} see={openShowcase} />
       </aside> : resinMode ? <aside className="properties" aria-label="Resin print review">
         <ResinReview format={resinFormat} engine={resinEngine} issue={resinIssue} checking={checkingResinFit} slicing={!!resinJob}
           job={placingDrain ? undefined : currentResin} disabled={!!busy} prepare={prepareForResin} slice={sliceResin} cancel={cancelResin} save={saveResin} projectId={project.id}
@@ -4054,6 +4066,7 @@ function Studio() {
       saveKey={(objectId, key) => edit({ op: "save-animation-key", objectId, key })}
       removeKey={(objectId, timeMs) => edit({ op: "remove-animation-key", objectId, timeMs })}
       close={() => setAnimationOpen(false)} />}
+    {showcase && <ShowcaseDialog data={showcase} save={(bytes, name) => window.studio.exportModel("png", bytes, name)} close={() => setShowcase(undefined)} />}
     {explodedDraft && <ExplodedViewDialog data={explodedDraft} close={() => setExplodedDraft(undefined)} />}
     {turntableDraft && <TurntableDialog turntable={turntableDraft.view} busy={Boolean(busy)}
       failure={turntableDraft.failure} save={saveTurntable} close={() => setTurntableDraft(undefined)} />}

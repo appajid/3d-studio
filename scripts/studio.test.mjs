@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const source = ["./src/ai/plan.ts", "./src/ai/examples.ts", "./src/ai/prompt.ts", "./src/ai/providers.ts", "./src/desktop/ai-service.ts",
-  "./src/desktop/recovery.ts", "./src/print/cost.ts", "./src/geometry/solid.ts", "./src/geometry/topology.ts"]
+  "./src/desktop/recovery.ts", "./src/create/showcase.ts", "./src/print/cost.ts", "./src/geometry/solid.ts", "./src/geometry/topology.ts"]
   .map(path => `export * from ${JSON.stringify(path)};`).join("\n");
 const folder = await mkdtemp(join(process.cwd(), ".studio-test-"));
 const outfile = join(folder, "api.mjs");
@@ -190,4 +190,36 @@ test("a busy AI is asked again, then other free models are tried, without surpri
   assert.deepEqual((await run("gemini", "gemini-3.8-flash", () => 403)).asked, ["gemini-3.8-flash"], "a refused key is not retried");
   assert.deepEqual((await run("openai", "gpt-x", () => 503)).asked, ["gpt-x", "gpt-x", "gpt-x"], "paid services keep the chosen model");
   assert.deepEqual((await run("openai", "gpt-x", () => 429)).asked, ["gpt-x"]);
+});
+
+test("the assembly view tells separate parts from the shapes of one printed piece", async () => {
+  const id = () => randomUUID();
+  const [base] = api.planObjects(api.readAiPlan(planOf()), "plate", plate, id);
+  const lid = { ...base, id: id(), transform: { ...base.transform, translationMm: [110, 110, 30] } };
+  const hole = { ...base, id: id(), name: "Hole", role: "hole" };
+  const parts = api.showPieces([base, lid, hole, { ...base, id: id(), hidden: true }]);
+  assert.equal(parts.kind, "parts");
+  assert.deepEqual(parts.pieces.map(piece => piece.name), ["Block 1", "Block 2"]);
+  const joined = api.readAiPlan({ ...api.aiExamples[0].plan });
+  const members = api.planObjects(joined, "plate", plate, id);
+  const built = await api.buildSolidGroup(members, {});
+  const object = { ...base, id: "joined", source: { kind: "mesh", assetPath: "a", dimensionsMm: built.mesh.dimensionsMm },
+    transform: { translationMm: built.centerMm, rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, group: { members, centerMm: built.centerMm } };
+  const shapes = api.showPieces([object]);
+  assert.equal(shapes.kind, "shapes");
+  assert.equal(shapes.pieces.length, joined.parts.filter(part => !part.hole).length);
+  assert.ok(shapes.pieces.every(piece => piece.cuts.length === joined.parts.filter(part => part.hole).length));
+  assert.ok(shapes.pieces[0].object.transform.translationMm.every((value, axis) => Math.abs(value - members[0].transform.translationMm[axis]) < 1e-6));
+  assert.equal(api.showPieces([object, lid]).kind, "parts", "a joined design beside another part is one part");
+});
+
+test("parts are added from the bottom up and never overlap when spread apart", () => {
+  const box = (id, x, y, z, w, d, h) => ({ id, min: [x, y, z], max: [x + w, y + d, z + h] });
+  const bounds = [box("lid", 0, 0, 40, 100, 60, 4), box("base", 0, 0, 0, 100, 60, 40), box("pin", 48, 28, 0, 4, 4, 44), box("foot", 0, 0, 0, 10, 10, 5), box("inner", 10, 10, 5, 80, 40, 30)];
+  assert.deepEqual(api.assemblyOrder(bounds), ["base", "pin", "foot", "inner", "lid"]);
+  const offsets = api.spreadOffsets(bounds);
+  const moved = bounds.map(({ id, min, max }) => ({ min: min.map((v, i) => v + offsets.get(id)[i]), max: max.map((v, i) => v + offsets.get(id)[i]) }));
+  moved.forEach((a, i) => moved.slice(i + 1).forEach(b =>
+    assert.ok([0, 1, 2].some(axis => a.max[axis] <= b.min[axis] || b.max[axis] <= a.min[axis]))));
+  assert.equal(api.realSize([180, 12.34, 100]), "18 cm × 12.3 mm × 10 cm");
 });

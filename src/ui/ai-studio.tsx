@@ -307,7 +307,7 @@ function PlanSteps({ plan, apply }: { plan: AiPlan; apply: (plan: AiPlan) => voi
   </details>;
 }
 
-export function AiDesign({ ai, busy, accept }: { ai: AiStudioState; busy: boolean; accept: (preview: AiPreview) => void }) {
+export function AiDesign({ ai, busy, accept, see }: { ai: AiStudioState; busy: boolean; accept: (preview: AiPreview) => void; see: () => void }) {
   const { more, all } = useLevel();
   const { plan, preview } = ai;
   if (!plan) return <div className="no-selection"><h2>Your design appears here</h2>
@@ -328,6 +328,7 @@ export function AiDesign({ ai, busy, accept }: { ai: AiStudioState; busy: boolea
     {preview?.warnings.map(warning => <p key={warning} className="warning-text" role="status">{warning}</p>)}
     <button type="button" className="primary print-cta" disabled={locked || !preview} onClick={() => preview && accept(preview)}>
       {ai.source ? `Update ${ai.source.name}` : "Add to my project"}</button>
+    <button type="button" disabled={locked || !preview} onClick={see}>See it for real</button>
     <p className="prepare-detail">AI can make mistakes. Check sizes and strength before you print or rely on a part.</p>
     {ai.versions.length > 1 && <label className="print-field">Earlier versions<select value={ai.index} disabled={locked}
       onChange={event => ai.show(Number(event.currentTarget.value))}>

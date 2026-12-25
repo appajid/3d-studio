@@ -6,6 +6,8 @@
 - **AI Studio**: start from a ready-made design and adjust its sizes, or describe a part in your own words, with a photo or sketch if you like. The AI suggests a draft made of ordinary editable shapes, and nothing joins your project until you accept it.
 - **Print Studio**: arrange, check, slice, preview and see what the print costs to make.
 
+**See it for real** shows a design in a drawing room, on a desk, in a kitchen, on a wall, outdoors or in your own photo, with everyday things for size. Place a phone, watch, earbuds or keys on it to see it in use, watch it go together step by step, or look at each part on its own. It works offline and never changes the design.
+
 Choose **Beginner**, **Intermediate** or **Advanced** at the top of the window. The level changes how much is shown, never your project. Unsaved work is copied automatically and offered back after a crash.
 
 Everything works offline except the AI. It is optional and uses your own key for Google Gemini, OpenRouter, OpenAI, Anthropic or a compatible service, including one running on your computer. Your description, any photo you add and, when you ask for changes, the selected design go to that service.
