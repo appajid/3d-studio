@@ -148,7 +148,7 @@ export class BambuLocal {
   private rtsp?: RtspCamera;
   private frame: string | null = null;
   private sequence = 1;
-  private pending?: { id: string; name: string; expected: LocalFeed[] };
+  private pending?: { id: string; name: string; expected: LocalFeed[]; running?: true; ended?: true };
   private progress: LocalProgress | null = null;
 
   private requestTopic() { return `device/${this.target?.serial}/request`; }
@@ -254,6 +254,7 @@ export class BambuLocal {
     if (print.command !== "push_status") return;
     this.telemetry.update(print);
     const status = this.telemetry.snapshot();
+    this.watchForEnd(status);
     // Warm-up and purging can report a previous selection. Observe the active
     // tray only after this named job has begun depositing a layer.
     if (this.pending && status.job.replace(/(?:\.gcode)?\.3mf$/i, "") === this.pending.name && status.state === "RUNNING" &&
@@ -272,6 +273,17 @@ export class BambuLocal {
           state: !allowed ? "mismatch" : seen.length === expected.length ? "matched" : "waiting" };
       }
     }
+  }
+
+  /** A new job is allowed only after the printer itself says that this one ran and ended. */
+  private watchForEnd(status: LocalStatus) {
+    const job = this.pending;
+    if (!job || job.ended || status.job.replace(/(?:\.gcode)?\.3mf$/i, "") !== job.name) return;
+    if (["PREPARE", "RUNNING", "PAUSE", "SLICING"].includes(status.state)) { job.running = true; return; }
+    // Before it has started, FINISH or FAILED can still describe the print before this one.
+    if (!job.running || !["FINISH", "FAILED", "IDLE"].includes(status.state)) return;
+    job.ended = true;
+    if (this.progress) this.progress = { ...this.progress, ended: status.state === "FINISH" ? "finished" : "stopped" };
   }
 
   cameraFrame() { return this.frame; }
@@ -347,7 +359,9 @@ export class BambuLocal {
         new Set(mapping).size !== mapping.length) throw new Error("Choose a different AMS slot for each filament.");
     const { target, mqtt } = this;
     if (!target || !mqtt?.connected) throw new Error("Pair the printer first.");
-    if (this.pending) throw new Error("This session already submitted a job. Check the printer before pairing again.");
+    if (this.pending && !this.pending.ended) {
+      throw new Error("Your last print has not been reported as finished. Wait for it to end. If the printer is already free, disconnect and pair again.");
+    }
     const slice = slicer.requireExportable(id);
     const summary = slice.summary;
     if (summary.printer !== target.model || !summary.connectedPackage || summary.materials.length < 1 || summary.materials.length > 4 ||
@@ -387,6 +401,7 @@ export class BambuLocal {
         JSON.stringify(current.primaryRoute) !== JSON.stringify(before.primaryRoute) || JSON.stringify(snapshot(current)) !== JSON.stringify(snapshot(before)) ||
         slicer.requireExportable(id) !== slice) throw new Error("The reviewed job or AMS spool changed. Review it again.");
     const seq = String(this.sequence++);
+    const rejected = () => { this.pending = undefined; this.progress = null; };
     this.pending = { id: seq, name, expected: mapping };
     this.progress = { expected: mapping, seen: [], observed: null, state: "waiting" };
     await new Promise<void>((resolve, reject) => {
@@ -401,7 +416,10 @@ export class BambuLocal {
         let payload: Fields;
         try { payload = object(JSON.parse(bytes.toString()).print); } catch { return; }
         if (payload.command !== "project_file" || String(payload.sequence_id) !== seq) return;
-        finish(String(payload.result).toUpperCase() === "SUCCESS" ? undefined :
+        const accepted = String(payload.result).toUpperCase() === "SUCCESS";
+        // A clear refusal means nothing started, so the job can be sent again after fixing the cause.
+        if (!accepted) rejected();
+        finish(accepted ? undefined :
           new Error("The printer rejected the job. Check Developer Mode and the printer’s display."));
       };
       mqtt.on("message", listen);

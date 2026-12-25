@@ -10,7 +10,9 @@
 
 Choose **Beginner**, **Intermediate** or **Advanced** at the top of the window. The level changes how much is shown, never your project. Unsaved work is copied automatically and offered back after a crash.
 
-Everything works offline except the AI. It is optional and uses your own key for Google Gemini, OpenRouter, OpenAI, Anthropic or a compatible service, including one running on your computer. Your description, any photo you add and, when you ask for changes, the selected design go to that service.
+Printing sets itself up the first time you open Print Studio with a printer chosen: 3D Studio downloads the verified OrcaSlicer 2.5.3 (Mac, Windows and Linux) and its printer settings, about 200 to 365 MB, and checks every file. After that, everything works offline except the AI. Resin printers and the Prusa MMU3 and XL also need the official PrusaSlicer 2.9.7, on Mac or Windows.
+
+The AI is optional and uses your own key for Google Gemini, OpenRouter, OpenAI, Anthropic or a compatible service, including one running on your computer. Your description, any photo you add and, when you ask for changes, the selected design go to that service.
 
 [Download the cross-platform prerelease](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1) · [Download the Windows P1S fix](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1-windows-fix) · [Install and test guide](https://github.com/appajid/3d-studio/releases/download/v0.7.7-rc1/INSTALL-AND-TEST.md) · [User guide](docs/user-guide.md) · [Report an issue](https://github.com/appajid/3d-studio/issues/new)
 

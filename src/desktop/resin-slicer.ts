@@ -7,7 +7,7 @@ import { validateResinHollowing } from "../print/resin-hollowing";
 import { prusaVersion } from "../print/prusa-routes";
 import { readBounded, writeAtomic } from "./files";
 import { runOrcaProcess, SliceCancelled } from "./orca-process";
-import { readPrusaApp } from "./prusa-offline";
+import { prusaSupported, readPrusaApp } from "./prusa-offline";
 import { maxResinImageBytes, maxResinJobBytes, rasterPath, resinDigest, type ResinArchive } from "./resin-archive";
 import { workerJob } from "./slice-worker-client";
 
@@ -30,7 +30,7 @@ export class ResinSlicer {
       return { ready: true, message: `PrusaSlicer ${prusaVersion} ready · offline` };
     } catch (error) {
       return { ready: false, message: (error as Error).message,
-        ...(process.platform === "darwin" && process.arch === "arm64" ? { needs: "engine" } : {}) };
+        ...(prusaSupported() ? { needs: "engine" } : {}) };
     }
   }
 

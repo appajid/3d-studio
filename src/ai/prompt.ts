@@ -1,4 +1,4 @@
-import { aiShapes, maxAiParts, maxAiSizes, type AiPlan } from "./plan";
+import { aiShapes, maxAiParts, maxAiPieces, maxAiSizes, type AiPlan } from "./plan";
 
 export const aiInstructions = `You design parts for home 3D printing. Reply with one JSON object and nothing else.
 
@@ -22,6 +22,9 @@ Rules
 - "round" softens the edges of a box, in mm. "detail" is the top width in percent for cone, the number of sides for prism, and the opening in percent for tube.
 - text needs "text": capital letters, numbers, spaces and hyphens, up to 24.
 - Solid parts that belong together must overlap by at least 0.5 mm. Holes must stick out at least 1 mm past the surface they cut.
+- Most designs are one printed piece. When the product needs separate parts (a lid, a drawer, a removable stand) or the person asks for them, add "piece": "Lid" to every part, holes included. Parts with the same piece name are joined, and a hole cuts only its own piece. At most ${maxAiPieces} pieces.
+- Place pieces where they belong in the finished product. They must never overlap: leave a 0.3 mm gap on every side where one fits inside another. Design them so they hold together, with lips, slots or pegs.
+- Each piece prints on its own, standing as it does in the product. If one prints better upside down, such as a lid with a rim underneath, list it at the top level: "flip": ["Lid"].
 - Make it printable without supports where possible: a flat base, walls of at least 1.6 mm, screw holes 0.5 mm wider than the screw.
 - If someone could be hurt when the part fails, make it generously strong and say in the summary that it should be tested first.
 - Do not design weapons, weapon parts or realistic weapon replicas, or anything meant to hurt people. For those reply {"refusal": "One short, polite sentence."}

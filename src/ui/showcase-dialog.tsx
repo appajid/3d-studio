@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { defaultDesignColor } from "../create/appearance";
+import { assembleObjects } from "../create/assembly";
 import { assemblyOrder, joinBounds, maxShowPieces, realSize, showPieces, spreadOffsets, type PieceBounds, type ShowKind } from "../create/showcase";
 import type { ObjectNode, Vec3 } from "../create/design";
 import type { MeshData } from "../geometry/mesh";
@@ -15,6 +16,7 @@ const pieceColors = ["#e08a4a", "#5b87bd", "#6fa06a", "#b0647c", "#c9a33f", "#7a
 const stepMs = 900;
 
 export async function prepareShowcase(title: string, objects: ObjectNode[], meshes: Record<string, MeshData>, plate: Vec3): Promise<ShowcaseData> {
+  objects = assembleObjects(objects);
   const { kind, pieces } = showPieces(objects);
   if (!pieces.length) throw new Error("Add a shape first, then see it for real.");
   if (pieces.length > maxShowPieces) throw new Error(`This view works with up to ${maxShowPieces} parts. Hide some and try again.`);

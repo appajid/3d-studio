@@ -12,8 +12,12 @@ export type AiSize = { id: string; label: string; value: number; min: number; ma
 export type AiPart = {
   name: string; shape: AiShape; size: AiVec; at: AiVec; turn?: AiVec; hole?: true; round?: AiValue;
   detail?: AiValue; text?: string; color?: string;
+  /** Parts with the same piece name are joined. Different pieces print separately. */
+  piece?: string;
 };
-export type AiPlan = { title: string; summary: string; sizes: AiSize[]; parts: AiPart[] };
+export type AiPlan = { title: string; summary: string; sizes: AiSize[]; parts: AiPart[];
+  /** Pieces that print better upside down. */
+  flip?: string[] };
 
 export const aiShapes = ["box", "cylinder", "sphere", "cone", "wedge", "prism", "tube", "pyramid", "halfSphere",
   "torus", "capsule", "heart", "star", "roundedCylinder", "text"] as const satisfies readonly Primitive[];
@@ -22,6 +26,7 @@ const detailKeys = { cone: "topPercent", prism: "sides", tube: "borePercent" } a
 const detailRules = { cone: [0, 100, 0], prism: [3, 24, 6], tube: [10, 90, 60] } as const;
 export const maxAiParts = 24;
 export const maxAiSizes = 12;
+export const maxAiPieces = 8;
 const maxLength = 1000;
 const minLength = 0.2;
 const roundSteps = 6;
@@ -133,16 +138,30 @@ export function readAiPlan(input: unknown): AiPlan {
       ...(shape === "box" && isValue(part.round) ? { round: part.round } : {}),
       ...(Object.hasOwn(detailKeys, shape as string) && isValue(part.detail) ? { detail: part.detail } : {}),
       ...(text ? { text } : {}), ...(color ? { color } : {}),
+      ...(words(part.piece, 40) ? { piece: words(part.piece, 40) } : {}),
     };
   });
+  const pieces = [...new Set(parts.flatMap(part => part.piece ?? []))];
+  if (pieces.length < 2) for (const part of parts) delete part.piece;
+  else {
+    if (pieces.length > maxAiPieces) throw new AiPlanError(`Use up to ${maxAiPieces} separate pieces.`);
+    const lost = parts.find(part => !part.piece);
+    if (lost) throw new AiPlanError(`${lost.name} needs the name of the piece it belongs to.`);
+    const empty = pieces.find(piece => parts.every(part => part.piece !== piece || part.hole));
+    if (empty) throw new AiPlanError(`The piece “${empty}” needs at least one solid part.`);
+  }
+  const flip = pieces.length > 1 && Array.isArray(source.flip) ? pieces.filter(piece => (source.flip as unknown[]).some(name => words(name, 40) === piece)) : [];
   if (parts.every(part => part.hole)) throw new AiPlanError("A design needs at least one solid part.");
-  const plan = { title: words(source.title, 60) || "AI design", summary: words(source.summary, 400), sizes, parts };
+  const plan = { title: words(source.title, 60) || "AI design", summary: words(source.summary, 400), sizes, parts, ...(flip.length ? { flip } : {}) };
   resolvePlan(plan);
   return plan;
 }
 
+/** The names of the separate pieces, in order. Empty when the design prints as one piece. */
+export const planPieces = (plan: AiPlan) => [...new Set(plan.parts.flatMap(part => part.piece ?? []))];
+
 type ResolvedPart = { part: AiPart; size: Vec3; at: Vec3; turn: Vec3; round: number; detail?: number };
-function resolvePlan(plan: AiPlan): ResolvedPart[] {
+export function resolvePlan(plan: AiPlan): ResolvedPart[] {
   const sizes = sizeValues(plan);
   return plan.parts.map(part => {
     const number = (value: AiValue) => evaluate(value, sizes);

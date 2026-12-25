@@ -68,3 +68,13 @@ const regionCurrencies: Record<string, string> = { IN: "INR", US: "USD", GB: "GB
 export function currencyForLocale(locale: string) {
   try { return regionCurrencies[new Intl.Locale(locale).region ?? ""] ?? ""; } catch { return ""; }
 }
+
+/** Prices and design time that travel with the project. Every part is optional. */
+export type ProjectCosting = { rates?: CostRates; job?: CostJob; designSeconds?: number };
+export function readCosting(input: unknown): ProjectCosting | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const { rates, job, designSeconds } = input as Record<string, unknown>;
+  const result: ProjectCosting = { ...(rates ? { rates: readRates(rates) } : {}), ...(job ? { job: readJob(job) } : {}),
+    ...(typeof designSeconds === "number" && Number.isFinite(designSeconds) && designSeconds > 0 ? { designSeconds: Math.min(Math.round(designSeconds), 1e8) } : {}) };
+  return Object.keys(result).length ? result : undefined;
+}

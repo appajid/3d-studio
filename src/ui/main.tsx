@@ -122,10 +122,11 @@ import type { EngineStatus, SliceSummary } from "../print/api";
 import { defaultPrintSettings, isBambuOfflineModel, printPrinterFor, resolveSettings, type PrintSettings } from "../print/setup";
 import { maxPrintObjects } from "../print/model";
 import { AiAssistant, AiDesign, useAiStudio, type AiPreview } from "./ai-studio";
-import { planFromObject } from "../ai/plan";
-import { useDesignTime } from "./cost-estimate";
+import { editablePlan } from "../ai/saved-plan";
+import { layOutParts } from "../create/assembly";
+import { CostingContext, useDesignTime } from "./cost-estimate";
 import { LevelContext, LevelPicker, WelcomeDialog, saveLevel, savedLevel, type Level } from "./level";
-import { plainError } from "./preferences";
+import { plainError, readProjectNote, writeProjectNote } from "./preferences";
 import { ErrorScreen, RecoveryDialog, useAutosave } from "./recovery";
 import type { RecoveryInfo } from "../desktop/recovery";
 import "./style.css";
@@ -140,7 +141,7 @@ const beginnerImports: readonly ExchangeFormat[] = ["stl", "3mf", "obj", "step",
 const beginnerExports: readonly ExchangeFormat[] = ["stl", "3mf", "preview-png"];
 const technicalShapes = ["Paraboloid", "Icosahedron", "Dodecahedron", "Octahedron", "Tetrahedron"];
 const technicalCategories: readonly string[] = ["Hardware", "Generators"];
-const projectMark = (project: Project) => JSON.stringify([project.title,
+const projectMark = (project: Project) => JSON.stringify([project.title, project.costing?.rates ?? null, project.costing?.job ?? null,
   ...[plateWorkspace(project), ...(project.otherPlates ?? [])].map(item =>
     [item.plate, item.design.revision, item.printSetup ?? null, item.filamentPlan ?? null, item.resinSetup ?? null])]);
 
@@ -592,10 +593,9 @@ function Studio() {
   const aiActive = aiOpen && workspace === "create" && !assetDraft;
   const ai = useAiStudio(aiActive, project.plate.id, plate);
   const aiShown = ai.shown;
-  const aiMeshes = useMemo(() => aiShown?.mesh && aiShown.object.source.kind === "mesh"
-    ? { ...meshes, [aiShown.object.source.assetPath]: aiShown.mesh } : meshes, [aiShown, meshes]);
+  const aiMeshes = useMemo(() => aiShown ? { ...meshes, ...aiShown.meshes } : meshes, [aiShown, meshes]);
   // A draft is shown by itself so models already on the plate do not cover it.
-  const aiObjects = useMemo(() => aiShown ? [aiShown.object] : [], [aiShown]);
+  const aiObjects = useMemo(() => aiShown?.objects ?? [], [aiShown]);
   const aiFramed = useRef<unknown>(undefined);
   useEffect(() => {
     const key = aiShown && ai.versions[ai.index]?.label;
@@ -611,6 +611,8 @@ function Studio() {
     ? { ...meshes, [activeShellPlacement.stock.source.assetPath]: activeShellPlacement.mesh }
     : comparison?.showAfter ? { ...meshes, [comparison.asset.path]: comparison.result.mesh } : meshes;
   const draftTitle = title.trim() || "Untitled project";
+  const costingLink = useMemo(() => ({ costing: project.costing,
+    change: (costing: Project["costing"]) => setProject(previous => ({ ...previous, costing })) }), [project.costing]);
   const mark = projectMark({ ...printProject, title: draftTitle });
   const fitIssue = !!printPrinter && !!objects.length && (warningIds.size > 0 || !!fitError);
   const checkIssue = printProblem();
@@ -626,11 +628,14 @@ function Studio() {
       (placingDrain ? "Click a surface to place the hole, or cancel placement." : hollowIssue || undefined);
   const checkingResinFit = scanning || (!!objects.length && !fitError && fits.length !== objects.length);
   const checkingPrintFit = scanning || (!!printPrinter && !!objects.length && !fitError && fits.length !== objects.length);
-  const dirty = recovered || (saved ? mark !== saved.mark : history.current.revision !== 0 || draftTitle !== "Untitled project" || !!project.printSetup || !!savedResin || !!savedPlan || !!project.otherPlates?.length);
+  const dirty = recovered || (saved ? mark !== saved.mark : history.current.revision !== 0 || draftTitle !== "Untitled project" || !!project.printSetup || !!savedResin || !!savedPlan || !!project.costing?.rates || !!project.costing?.job || !!project.otherPlates?.length);
   useEffect(() => { window.studio?.setDirty(dirty); }, [dirty]);
   function projectFile(): Project {
     const refs = new Set([printProject, ...(printProject.otherPlates ?? [])].flatMap(item => item.design.objects.flatMap(objectAssetPaths)));
-    return { ...printProject, title: draftTitle, assets: project.assets.filter(asset => refs.has(asset.path)) };
+    // Design time is counted on this computer and joins the project each time it is saved.
+    const designSeconds = Number(readProjectNote("design-seconds", project.id)) || project.costing?.designSeconds;
+    const costing = { ...project.costing, ...(designSeconds ? { designSeconds } : {}) };
+    return { ...printProject, costing: Object.keys(costing).length ? costing : undefined, title: draftTitle, assets: project.assets.filter(asset => refs.has(asset.path)) };
   }
   // While an asset source is open, the suspended project already has its copy.
   useAutosave(recovery.ready && !assetDraft, dirty, mark, () => ({ project: projectFile(), fileName: saved?.name }), setImportNotice);
@@ -2034,6 +2039,9 @@ function Studio() {
     setFaceWorkplane(undefined);
     setPendingShape(undefined);
     setRuler(false);
+    // Continue counting from whichever is further along: this computer or the file.
+    const counted = Number(readProjectNote("design-seconds", next.id)) || 0;
+    if ((next.costing?.designSeconds ?? 0) > counted) writeProjectNote("design-seconds", next.id, next.costing!.designSeconds);
     setProject(next);
     setTitle(next.title);
     setHistory(initialHistory(next.design));
@@ -2445,37 +2453,51 @@ function Studio() {
     }
     setAiOpen(studio === "ai");
   }
-  const aiEditableSelection = useMemo(() => selected && selection.length === 1 ? planFromObject(selected, plate) : undefined,
+  const aiEditableSelection = useMemo(() => selected && selection.length === 1 ? editablePlan(selected, history.current.objects, plate) : undefined,
     [selected, selection.length, plate]);
   function acceptAi(draft: AiPreview) {
     if (busyRef.current) return;
-    const { object, mesh, bytes } = draft;
-    const target = ai.source && history.current.objects.find(item => item.id === ai.source!.id);
-    if (ai.source && !target) { setError("The part you were changing is no longer in the project. Start again to add this as a new part."); return; }
-    if (totalObjects + designObjectCount([object]) - (target ? designObjectCount([target]) : 0) > maxObjects) {
+    const targets = (ai.source?.ids ?? []).flatMap(id => history.current.objects.find(item => item.id === id) ?? []);
+    if (ai.source && targets.length !== ai.source.ids.length) { setError("The part you were changing is no longer in the project. Start again to add this as a new part."); return; }
+    if (totalObjects + designObjectCount(draft.objects) - designObjectCount(targets) > maxObjects) {
       setError("This design would exceed the project’s object limit.");
       return;
     }
     void perform("Adding the design…", async () => {
-      let placed = object;
-      let note = "";
-      if (!target && objects.length) {
-        const all = mesh && object.source.kind === "mesh" ? { ...meshes, [object.source.assetPath]: mesh } : meshes;
-        const [fits, obstacles] = await Promise.all([checkBuildPlate([object], plate, all), checkBuildPlate(objects, plate, meshes)]);
-        try { placed = moveObjectBy(object, linkedPlacementOffset(fits, obstacles, plate, 0)); }
-        catch { note = " There was no free space, so it overlaps another object. Move it before printing."; }
+      const all = { ...meshes, ...draft.meshes }, several = draft.objects.length > 1;
+      let placed = draft.objects, note = "";
+      if (several) {
+        const fits = await checkBuildPlate(placed, plate, all);
+        placed = layOutParts(placed.map((object, index) => ({ object, bounds: fits[index], flip: draft.flip[index] })), plate);
       }
-      requirePlacement(placed.transform.translationMm);
-      const { opacityPercent, designMaterial } = target ?? {};
-      const added: ObjectNode = target ? { ...placed, id: target.id, name: target.name,
-        ...(opacityPercent === undefined ? {} : { opacityPercent }), ...(designMaterial ? { designMaterial } : {}) } : placed;
-      if (mesh && bytes && object.source.kind === "mesh") storeMeshAsset(object.source.assetPath, object.name, { bytes, mesh });
-      setHistory(commit(history, target ? { op: "update", object: added } : { op: "insert", object: added }));
+      const others = objects.filter(object => !targets.includes(object));
+      if (others.length && (several || !targets.length)) {
+        const [fits, obstacles] = await Promise.all([checkBuildPlate(placed, plate, all), checkBuildPlate(others, plate, meshes)]);
+        try {
+          const offset = linkedPlacementOffset(fits, obstacles, plate, 0);
+          placed = placed.map(object => moveObjectBy(object, offset));
+        } catch { note = " There was no free space, so it overlaps another object. Move it before printing."; }
+      }
+      if (several && !note && (await checkBuildPlate(placed, plate, all)).some(fit => fit.exceeds.some(Boolean))) {
+        note = " The parts do not all fit on this plate together. Move some to another plate before printing.";
+      }
+      for (const object of placed) requirePlacement(object.transform.translationMm);
+      const target = targets.length === 1 && !several ? targets[0] : undefined;
+      const { opacityPercent, designMaterial } = targets[0] ?? {};
+      const added = placed.map((object): ObjectNode => ({ ...object, ...(target ? { id: target.id, name: target.name } : {}),
+        ...(opacityPercent === undefined ? {} : { opacityPercent }), ...(designMaterial ? { designMaterial } : {}) }));
+      for (const { path, name, bytes, mesh } of draft.assets) storeMeshAsset(path, name, { bytes, mesh });
+      setHistory(commit(history, target ? { op: "update", object: added[0] } : targets.length
+        ? { op: "replace-objects", removeIds: targets.map(object => object.id), objects: added }
+        : several ? { op: "insert-many", objects: added } : { op: "insert", object: added[0] }));
       ai.reset();
       setAiOpen(false);
-      setChosen(added.id);
+      // With nothing chosen, the view shows every part.
+      setChosen(several ? null : added[0].id);
       requestView("fit");
-      setStatus(target ? `Updated ${added.name}. Undo brings the old version back.` : `Added ${added.name}.${note || " Change it here, or open Print Studio."}`);
+      const what = several ? draft.plan.title : added[0].name;
+      setStatus(targets.length ? `Updated ${what}. Undo brings the old version back.${note}`
+        : `Added ${what}.${note || (several ? ` Its ${added.length} parts lie side by side for printing. See it for real shows them together.` : " Change it here, or open Print Studio.")}`);
     });
   }
   function changeWorkspace(next: Workspace) {
@@ -2971,10 +2993,10 @@ function Studio() {
   function openShowcase() {
     if (workspace !== "create" || comparison || busyRef.current) return;
     const draft = aiActive ? ai.preview : undefined;
-    const shown = draft ? [draft.object] : previewObjects;
+    const shown = draft ? draft.objects : previewObjects;
     if (!shown.length) return;
     void perform("Getting your design ready to view…", async () =>
-      setShowcase(await prepareShowcase(draft?.object.name ?? (draftTitle.trim() || "Design"), shown, draft ? aiMeshes : meshes, stagePlate)));
+      setShowcase(await prepareShowcase(draft?.plan.title ?? (draftTitle.trim() || "Design"), shown, draft ? aiMeshes : meshes, stagePlate)));
   }
   function openTurntable() {
     if (workspace !== "create" || comparison || !previewObjects.length || busyRef.current) return;
@@ -3244,7 +3266,7 @@ function Studio() {
       onClick={() => changeWorkspace("print")}>{level === "beginner" ? "2. Print" : "2. Slice and print"}</button>
   </nav>;
 
-  return <LevelContext.Provider value={shownLevel}><div className="app" data-level={shownLevel}>
+  return <LevelContext.Provider value={shownLevel}><CostingContext.Provider value={costingLink}><div className="app" data-level={shownLevel}>
     <header className="topbar">
       <div className="brand"><span className="brand-icon" aria-hidden="true">3D</span><span>3D Studio</span></div>
       <div className="project-caption">
@@ -3293,7 +3315,7 @@ function Studio() {
     <main className={`workbench${workspace === "prepare" ? " prepare-workbench" : workspace === "print" ? " print-workbench" : ""}`}>
       {aiActive ? <aside className="tools ai-tools" aria-label="AI Studio">
         <AiAssistant ai={ai} busy={Boolean(busy)} editable={aiEditableSelection && selected?.name}
-          change={() => aiEditableSelection && selected && ai.start(aiEditableSelection, "Your design", { id: selected.id, name: selected.name })} />
+          change={() => aiEditableSelection && selected && ai.start(aiEditableSelection.plan, "Your design", { ids: aiEditableSelection.ids, name: aiEditableSelection.ids.length > 1 ? aiEditableSelection.plan.title : selected.name })} />
       </aside> : resinMode ? <aside className="tools" aria-label="Resin print settings">
         {printSteps}
         {plateControls}
@@ -3976,7 +3998,7 @@ function Studio() {
           </fieldset>}
           {aiEditableSelection && !editMember && <button type="button" disabled={Boolean(busy)} onClick={() => {
             openStudio("ai");
-            ai.start(aiEditableSelection, "Your design", { id: selected.id, name: selected.name });
+            ai.start(aiEditableSelection.plan, "Your design", { ids: aiEditableSelection.ids, name: aiEditableSelection.ids.length > 1 ? aiEditableSelection.plan.title : selected.name });
           }}>Change with AI</button>}
           {canDescribePath(memberPath) && !hasBundleSelection && <button type="button" disabled={Boolean(busy)}
             onClick={() => beginDescribe(memberPath)}>Describe selected edit</button>}
@@ -4117,7 +4139,7 @@ function Studio() {
       <div className="dialog-buttons"><button autoFocus onClick={() => setIntent(null)}>Keep editing</button>
         <button className="primary" onClick={() => { const next = intent; setIntent(null); if (next) openOrNew(next, true); }}>Discard changes</button></div>
     </dialog>
-  </div></LevelContext.Provider>;
+  </div></CostingContext.Provider></LevelContext.Provider>;
 }
 
 createRoot(document.getElementById("root")!).render(<ErrorScreen><Studio /></ErrorScreen>);

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AiSettings } from "../ai/api";
 import { aiExamples } from "../ai/examples";
-import { AiPlanError, parseAiReply, planNudgesMm, planObjects, readAiPlan, type AiPlan } from "../ai/plan";
+import { AiPlanError, parseAiReply, planNudgesMm, planObjects, planPieces, readAiPlan, type AiPlan } from "../ai/plan";
 import { aiInstructions, aiRequestText } from "../ai/prompt";
 import { aiProviders, type AiImage, type AiProviderId } from "../ai/providers";
 import { defaultDesignColor } from "../create/appearance";
+import { inAssembly } from "../create/assembly";
 import type { ObjectNode, Vec3 } from "../create/design";
+import { joinBounds } from "../create/showcase";
 import type { MeshData } from "../geometry/mesh";
 import { buildGroup, checkBuildPlate, inspectMesh } from "./geometry-client";
 import { useLevel } from "./level";
@@ -13,42 +15,66 @@ import { NumericField } from "./numeric-field";
 import { plainError } from "./preferences";
 
 type Version = { label: string; plan: AiPlan };
-export type AiSource = { id: string; name: string };
-export type AiPreview = { plan: AiPlan; object: ObjectNode; bytes?: Uint8Array; mesh?: MeshData; warnings: string[] };
+export type AiSource = { ids: string[]; name: string };
+type AiAsset = { path: string; name: string; bytes: Uint8Array; mesh: MeshData };
+/** Objects are placed as in the finished product. `flip` marks the ones that print upside down. */
+export type AiPreview = { plan: AiPlan; objects: ObjectNode[]; assets: AiAsset[]; meshes: Record<string, MeshData>; flip: boolean[]; warnings: string[]; clash?: string };
 const longestSide = 1024;
 
-/** Joins a plan into one object. Editable shapes stay inside it, so Design Studio can still change each of them. */
+/** Builds a plan: one joined object, or one for each separate piece, placed as in the finished product. */
 export async function buildAiPlan(plan: AiPlan, plateId: string, plate: Vec3, keepPosition: boolean): Promise<AiPreview> {
-  let members = planObjects(plan, plateId, plate, () => crypto.randomUUID());
-  let object: ObjectNode, mesh: MeshData | undefined, bytes: Uint8Array | undefined;
-  const warnings: string[] = [];
-  if (members.length === 1) object = { ...members[0], name: plan.title };
-  else {
+  const names = planPieces(plan), warnings: string[] = [], assets: AiAsset[] = [], meshes: Record<string, MeshData> = {};
+  const holds = (index: number, piece?: string) => piece === undefined || plan.parts[index].piece === piece;
+  async function join(piece?: string): Promise<ObjectNode> {
+    const name = piece ?? plan.title;
+    let members = planObjects(plan, plateId, plate, () => crypto.randomUUID()).filter((_, index) => holds(index, piece));
+    if (members.length === 1) return { ...members[0], name };
     let result: Awaited<ReturnType<typeof buildGroup>> | undefined, colored: ObjectNode[] = [];
     for (const nudge of planNudgesMm) {
-      if (nudge) members = planObjects(plan, plateId, plate, () => crypto.randomUUID(), nudge);
+      if (nudge) members = planObjects(plan, plateId, plate, () => crypto.randomUUID(), nudge).filter((_, index) => holds(index, piece));
       colored = members.map((member, index) => member.role || member.color ? member : { ...member, color: defaultDesignColor(index) });
       try { result = await buildGroup(colored, {}); break; } catch (error) { if (nudge === planNudgesMm.at(-1)) throw error; }
     }
     if (!result) throw new Error("These shapes could not be joined.");
-    ({ mesh, bytes } = result);
-    object = { id: crypto.randomUUID(), name: plan.title, plateId,
-      source: { kind: "mesh", assetPath: `assets/${crypto.randomUUID()}.stl`, dimensionsMm: mesh.dimensionsMm },
+    const path = `assets/${crypto.randomUUID()}.stl`;
+    assets.push({ path, name, bytes: result.bytes, mesh: result.mesh });
+    meshes[path] = result.mesh;
+    const { report } = await inspectMesh(result.mesh);
+    if (report.shells && report.shells > 1) warnings.push(`Some shapes${piece ? ` of ${piece}` : ""} may not be joined together. Ask the AI to connect them, or adjust the sizes.`);
+    return { id: crypto.randomUUID(), name, plateId,
+      source: { kind: "mesh", assetPath: path, dimensionsMm: result.mesh.dimensionsMm },
       transform: { translationMm: result.centerMm, rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
       ...(plan.parts.some(part => part.color) ? { colorMode: "members" as const } : {}),
       group: { members: colored, centerMm: result.centerMm } };
-    const { report } = await inspectMesh(mesh);
-    if (report.shells && report.shells > 1) warnings.push("Some pieces may not be joined together. Ask the AI to connect them, or adjust the sizes.");
   }
-  const meshes = mesh && object.source.kind === "mesh" ? { [object.source.assetPath]: mesh } : {};
-  const [fit] = await checkBuildPlate([object], plate, meshes);
-  if (!keepPosition) {
-    const [x, y, z] = object.transform.translationMm;
-    object = { ...object, transform: { ...object.transform, translationMm: [
-      x + plate[0] / 2 - (fit.min[0] + fit.max[0]) / 2, y + plate[1] / 2 - (fit.min[1] + fit.max[1]) / 2, z - fit.min[2]] } };
+  let objects: ObjectNode[] = [];
+  for (const piece of names.length ? names : [undefined]) objects.push(await join(piece));
+  const fits = await checkBuildPlate(objects, plate, meshes);
+  const whole = joinBounds(fits);
+  if (!keepPosition || names.length) {
+    const move = [plate[0] / 2 - (whole.min[0] + whole.max[0]) / 2, plate[1] / 2 - (whole.min[1] + whole.max[1]) / 2, -whole.min[2]];
+    objects = objects.map(object => ({ ...object, transform: { ...object.transform,
+      translationMm: object.transform.translationMm.map((value, axis) => value + move[axis]) as Vec3 } }));
   }
-  if (fit.exceeds.some(Boolean)) warnings.push("This is too big for your build plate at these sizes.");
-  return { plan, object, bytes, mesh, warnings };
+  if (fits.some(({ min, max }) => min.some((value, axis) => max[axis] - value > plate[axis] + 0.01))) {
+    warnings.push(names.length ? "One of the parts is too big for your build plate at these sizes." : "This is too big for your build plate at these sizes.");
+  }
+  const clash = names.length ? await overlapping(objects, fits, meshes) : undefined;
+  if (clash) warnings.push(`${clash} overlap, so they would not fit together. Ask the AI to leave a small gap.`);
+  const set = crypto.randomUUID();
+  objects = objects.map((object, index) => ({ ...(names.length ? inAssembly(object, set, names[index]) : object), aiPlan: plan }));
+  return { plan, objects, assets, meshes, flip: names.map(name => Boolean(plan.flip?.includes(name))), warnings, ...(clash ? { clash } : {}) };
+}
+
+/** Names two parts that take up the same space. */
+async function overlapping(objects: ObjectNode[], fits: { min: Vec3; max: Vec3 }[], meshes: Record<string, MeshData>) {
+  for (let first = 0; first < objects.length; first++) for (let second = first + 1; second < objects.length; second++) {
+    const a = fits[first], b = fits[second];
+    if ([0, 1, 2].some(axis => a.min[axis] > b.max[axis] - 0.05 || b.min[axis] > a.max[axis] - 0.05)) continue;
+    // Building the shared space fails when there is none.
+    const shared = await buildGroup([objects[first], objects[second]], meshes, "intersection").catch(() => undefined);
+    if (shared && shared.mesh.dimensionsMm.every(size => size > 0.05)) return `${objects[first].name} and ${objects[second].name}`;
+  }
 }
 
 async function readPhoto(file: File): Promise<AiImage & { name: string }> {
@@ -146,7 +172,9 @@ export function useAiStudio(active: boolean, plateId: string, plate: Vec3) {
         try {
           const result = parseAiReply(reply.text);
           if ("refusal" in result) { setNote({ text: result.refusal }); return false; }
-          await buildAiPlan(result.plan, plateId, [width, depth, height], source !== undefined);
+          const built = await buildAiPlan(result.plan, plateId, [width, depth, height], source !== undefined);
+          // Once is worth a retry. After that the person sees the warning and can decide.
+          if (built.clash && attempt === 0) throw new AiPlanError(`${built.clash} overlap. Separate pieces need a 0.3 mm gap between them.`);
           if (turn !== session.current) return false;
           if (plan) add(result.plan, text); else setVersions([{ label: text, plan: result.plan }]);
           const swapped = reply.model ? `${reply.insteadOf} was busy, so ${reply.model} made this.` : "";
@@ -318,6 +346,7 @@ export function AiDesign({ ai, busy, accept, see }: { ai: AiStudioState; busy: b
     <div className="panel-kicker">{ai.source ? "AI changes · not applied yet" : "Draft · not in your project yet"}</div>
     <h2>{plan.title}</h2>
     {plan.summary && <p className="prepare-copy">{plan.summary}</p>}
+    {planPieces(plan).length > 1 && <p className="prepare-copy"><strong>{planPieces(plan).length} separate parts:</strong> {planPieces(plan).join(", ")}. Shown put together. They print side by side.</p>}
     {plan.sizes.map(size => <div className="ai-size" key={size.id}>
       <label><span>{size.label}</span><output>{Number(size.value.toFixed(1))} mm</output>
         <input type="range" aria-label={size.label} min={size.min} max={size.max} step={(size.max - size.min) > 20 ? 1 : 0.1} value={size.value}

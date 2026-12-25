@@ -23,6 +23,24 @@ export const aiExamples: { id: string; name: string; plan: AiPlan }[] = [
         at: [0, "thick / 2", "height - 27"], turn: [90, 0, 0] },
     ],
   } },
+  { id: "lidded-box", name: "Box with a lid", plan: {
+    title: "Box with a lid", summary: "Two parts that print separately. The rim under the lid slides into the box and keeps it in place.",
+    sizes: [
+      { id: "width", label: "Width", value: 90, min: 40, max: 180 },
+      { id: "depth", label: "Depth", value: 60, min: 40, max: 180 },
+      { id: "height", label: "Box height", value: 40, min: 20, max: 150 },
+      { id: "wall", label: "Wall thickness", value: 2, min: 1.6, max: 4 },
+      { id: "gap", label: "Gap around the lid", value: 0.3, min: 0.15, max: 0.8 },
+    ],
+    parts: [
+      { name: "Box body", piece: "Box", shape: "box", size: ["width", "depth", "height"], at: [0, 0, "height / 2"] },
+      { name: "Box inside", piece: "Box", shape: "box", hole: true, size: ["width - wall * 2", "depth - wall * 2", "height"], at: [0, 0, "height / 2 + wall"] },
+      { name: "Lid top", piece: "Lid", shape: "box", size: ["width", "depth", 3], at: [0, 0, "height + 1.5"] },
+      { name: "Lid rim", piece: "Lid", shape: "box", size: ["width - wall * 2 - gap * 2", "depth - wall * 2 - gap * 2", 6], at: [0, 0, "height - 2.5"] },
+      { name: "Rim inside", piece: "Lid", shape: "box", hole: true, size: ["width - wall * 4 - gap * 2", "depth - wall * 4 - gap * 2", 7], at: [0, 0, "height - 3.3"] },
+    ],
+    flip: ["Lid"],
+  } },
   { id: "storage-box", name: "Storage box", plan: {
     title: "Storage box", summary: "An open box with rounded corners for screws, keys or craft supplies.",
     sizes: [

@@ -1,5 +1,5 @@
 import { isPrusaModel, prusaRoutes, prusaVersion } from "../print/prusa-routes";
-import { defaultPrusaApp, normalizePrusaApp, readPrusaApp, runPrusaSlice } from "./prusa-offline";
+import { defaultPrusaApps, normalizePrusaApp, prusaBinary, prusaSupported, readPrusaApp, runPrusaSlice } from "./prusa-offline";
 import type { ResinVendor } from "../print/resin";
 import type { SurfaceColors } from "../print/surface-paint";
 import type { FilamentChannel } from "../print/filaments";
@@ -25,13 +25,15 @@ import { bambuRoutingArgs, defaultBambuApp, loadBambuPresets, normalizeBambuApp,
 import crossBrandReference from "../../scripts/cross-brand-profile-sha256.json";
 import legacyReference from "../../scripts/orca-profile-sha256.json";
 import { readBounded, writeAtomic } from "./files";
-import { downloadAndInstallOrca, managedOrcaApp, managedOrcaBinary, verifyManagedOrcaApp } from "./orca-updates";
+import { preparePresets } from "./orca-presets";
+import { downloadAndInstallOrca, isOfficialWindowsOrca, orcaDownloadMegabytes, managedOrcaApp, managedOrcaBinary, verifyManagedOrcaApp } from "./orca-updates";
 import { runOrcaProcess, SliceCancelled } from "./orca-process";
 
 const reference = { ...legacyReference, ...crossBrandReference };
 const presetFolder = `orca-presets-${orcaVersion}`;
 type Preset = keyof typeof reference;
 const presetKeys = Object.keys(legacyReference) as Preset[];
+const allPresets = Object.keys(reference) as Preset[];
 type AppPreferences = { binary?: string; profiles?: string; bambuApp?: string; prusaApp?: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -169,7 +171,7 @@ export class Slicer {
       if (!this.selected.profiles && typeof settings.profiles === "string" && isAbsolute(settings.profiles)) {
         this.selected.profiles = settings.profiles;
       }
-      if (!this.selected.prusaApp && process.platform === "darwin" && process.arch === "arm64" && typeof settings.prusaApp === "string") {
+      if (!this.selected.prusaApp && prusaSupported() && typeof settings.prusaApp === "string") {
         this.selected.prusaApp = normalizePrusaApp(settings.prusaApp);
       }
       if (!this.selected.bambuApp && process.platform === "darwin" && typeof settings.bambuApp === "string") {
@@ -188,13 +190,15 @@ export class Slicer {
     if (preferred) return preferred;
     let directory = this.paths.display;
     for (let depth = 0; depth < 9; depth++) {
-      const candidate = join(directory, "engines", `PrusaSlicer ${prusaVersion}`, "PrusaSlicer.app");
-      if (await readable(join(candidate, "Contents", "MacOS", "PrusaSlicer"), constants.X_OK)) return candidate;
+      const candidate = join(directory, "engines", `PrusaSlicer ${prusaVersion}`, process.platform === "win32" ? "" : "PrusaSlicer.app");
+      if (await readable(prusaBinary(candidate), constants.X_OK)) return candidate;
       const parent = dirname(directory);
       if (parent === directory) break;
       directory = parent;
     }
-    return defaultPrusaApp;
+    // The Windows installer uses these places. The first one that exists is checked against the verified release.
+    for (const candidate of defaultPrusaApps()) if (await readable(prusaBinary(candidate), constants.X_OK)) return candidate;
+    return defaultPrusaApps()[0];
   }
 
   private async binary(signal = new AbortController().signal) {
@@ -216,32 +220,40 @@ export class Slicer {
     throw failure ?? new Error(`Install or select OrcaSlicer ${orcaVersion} to slice locally.`);
   }
 
-  private automaticOrcaUpdate(): EngineStatus | undefined {
+  /** Gets whatever is missing: the slicer, its printer settings, or both. */
+  private automaticOrcaUpdate(needs: "engine" | "profiles"): EngineStatus | undefined {
     const root = this.paths.managedOrca;
-    if (this.closing || !root || process.platform !== "darwin") return;
+    const megabytes = orcaDownloadMegabytes();
+    if (this.closing || !root || !megabytes) return;
     if (this.orcaUpdateFailure && Date.now() < this.orcaUpdateFailure.retryAt) {
-      return { ready: false, needs: "engine", message: this.orcaUpdateFailure.message };
+      return { ready: false, needs, message: this.orcaUpdateFailure.message };
     }
     if (!this.orcaUpdate) {
       const controller = new AbortController();
       this.orcaUpdateFailure = undefined;
-      const done = downloadAndInstallOrca(root, controller.signal, (binary, signal) => this.verifyBinary(binary, signal, 90_000))
-        .catch(error => {
+      const done = (async () => {
+        if (needs === "engine") await downloadAndInstallOrca(root, controller.signal, (binary, signal) => this.verifyBinary(binary, signal, 90_000));
+        if (!await this.profiles(allPresets).catch(() => undefined)) await preparePresets(join(root, presetFolder), controller.signal);
+      })().catch(error => {
           if (!controller.signal.aborted) {
-            const message = error instanceof Error && error.message.startsWith("Free disk space")
-              ? error.message : "The local slicer could not be updated. Choose an existing installation or try again later.";
-            this.orcaUpdateFailure = { retryAt: Date.now() + 15 * 60_000, message };
+            const message = error instanceof Error && /^(?:Free disk space|OrcaSlicer needs)/.test(error.message) ? error.message
+              : needs === "engine" ? "3D Studio could not set up OrcaSlicer by itself. Check your internet connection and try again, or choose a copy that you have."
+              : "The printer settings could not be downloaded. Check your internet connection and try again, or choose a folder that you have.";
+            this.orcaUpdateFailure = { retryAt: Date.now() + 20_000, message };
             console.warn("Automatic local slicer update failed.", (error as NodeJS.ErrnoException)?.code ?? "Update verification or transfer failed.");
           }
         }).finally(() => { this.orcaUpdate = undefined; });
       this.orcaUpdate = { controller, done };
     }
-    return { ready: false, updating: true, message: "Preparing the local slicer in the background…" };
+    return { ready: false, updating: true, message: needs === "engine"
+      ? `Getting printing ready. This happens once and downloads about ${megabytes} MB from OrcaSlicer. You can keep designing.`
+      : "Getting the printer settings. This happens once and takes a moment." };
   }
 
   private async profiles(keys = presetKeys) {
     const preferred = (await this.preferences()).profiles;
     const candidates = new Set<string>(preferred ? [preferred] : []);
+    if (this.paths.managedOrca) candidates.add(join(this.paths.managedOrca, presetFolder));
     let directory = this.paths.display;
     for (let i = 0; i < 9; i++) {
       candidates.add(join(directory, presetFolder));
@@ -260,6 +272,9 @@ export class Slicer {
   }
   private async verifyBinary(binary: string, signal = new AbortController().signal, timeoutMs = 12_000) {
     const probe = await runOrcaProcess(binary, ["--help"], this.paths.workspace, signal, timeoutMs);
+    const missing = /error while loading shared libraries: ([\w.+-]+)/.exec(probe.log)?.[1];
+    if (missing) throw new Error(`OrcaSlicer needs a system file that this computer does not have: ${missing}. On Ubuntu or Debian, run: sudo apt install libwebkit2gtk-4.1-0 libgstreamer-plugins-base1.0-0 libopengl0 libglu1-mesa`);
+    if (probe.code === 0 && process.platform === "win32" && await isOfficialWindowsOrca(binary, signal)) return;
     if (probe.code !== 0 || !probe.log.split("\n").some(line => line.trim() === `OrcaSlicer-${orcaVersion}:`)) {
       throw new Error(`This release requires OrcaSlicer ${orcaVersion}.`);
     }
@@ -285,12 +300,14 @@ export class Slicer {
     }
     try { await this.binary(); }
     catch (error) {
-      return (printer ? this.automaticOrcaUpdate() : undefined) ?? { ready: false, needs: "engine", message: (error as Error).message };
+      return (printer ? this.automaticOrcaUpdate("engine") : undefined) ?? { ready: false, needs: "engine", message: (error as Error).message };
     }
     try {
       if (printer !== "custom") await this.profiles(isCrossBrandPrinter(printer) ? (["machine", "process", "pla", "petg"].map(
         role => `${printer}-${role}` as Preset)) : undefined);
-    } catch (error) { return { ready: false, needs: "profiles", message: (error as Error).message }; }
+    } catch (error) {
+      return (printer ? this.automaticOrcaUpdate("profiles") : undefined) ?? { ready: false, needs: "profiles", message: (error as Error).message };
+    }
     return { ready: true, message: `OrcaSlicer ${orcaVersion} ready · offline` };
   }
   async choosePrusaApp(selected: string, vendor: "PrusaResearch" | ResinVendor = "PrusaResearch"): Promise<EngineStatus> {

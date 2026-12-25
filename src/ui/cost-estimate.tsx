@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { costLabels, costLimit, currencyForLocale, estimateCost, readJob, readRates, type CostJob, type CostRates, type CostUsage } from "../print/cost";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { costLabels, costLimit, currencyForLocale, estimateCost, readJob, readRates, type CostJob, type CostRates, type CostUsage, type ProjectCosting } from "../print/cost";
 import { useLevel } from "./level";
 import { NumericField } from "./numeric-field";
 import { readPreference, readProjectNote, writePreference, writeProjectNote } from "./preferences";
@@ -28,23 +28,35 @@ export function useDesignTime(projectId: string, active: boolean) {
   }, [projectId, active]);
 }
 
+/** Prices kept in the open project. Changing them makes the project unsaved, like any other edit. */
+export const CostingContext = createContext<{ costing?: ProjectCosting; change: (costing: ProjectCosting | undefined) => void }>({ change: () => undefined });
+
 export function CostEstimate({ usage, projectId }: { usage: CostUsage; projectId: string }) {
   const { more, all } = useLevel();
+  const { costing, change } = useContext(CostingContext);
+  const [keep, setKeep] = useState(() => readPreference("cost-private") !== true);
   const [rates, setRates] = useState<CostRates>(() => {
-    const saved = readRates(readPreference("cost-rates"));
+    const saved = costing?.rates ?? readRates(readPreference("cost-rates"));
     return saved.currency ? saved : { ...saved, currency: currencyForLocale(navigator.language) };
   });
-  const [job, setJob] = useState<CostJob>(() => readJob(readProjectNote("cost-job", projectId)));
-  useEffect(() => { setJob(readJob(readProjectNote("cost-job", projectId))); }, [projectId]);
+  const [job, setJob] = useState<CostJob>(() => readJob(costing?.job ?? readProjectNote("cost-job", projectId)));
+  useEffect(() => {
+    setJob(readJob(costing?.job ?? readProjectNote("cost-job", projectId)));
+    if (costing?.rates) setRates(readRates(costing.rates));
+    // Runs when another project opens, not after each price.
+  }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
   const changeRate = <K extends keyof CostRates>(key: K, value: CostRates[K]) => {
     const next = { ...rates, [key]: value };
     setRates(next);
+    // Also the starting prices for the next project.
     writePreference("cost-rates", next);
+    if (keep) change({ ...costing, rates: next, job });
   };
   const changeJob = (key: keyof CostJob, value: number) => {
     const next = { ...job, [key]: value };
     setJob(next);
     writeProjectNote("cost-job", projectId, next);
+    if (keep) change({ ...costing, rates, job: next });
   };
   const resin = usage.resinMl !== undefined;
   const estimate = estimateCost(usage, rates, job);
@@ -95,6 +107,13 @@ export function CostEstimate({ usage, projectId }: { usage: CostUsage; projectId
       {more && tracked > 0 && tracked !== job.designMinutes && <button type="button" onClick={() => changeJob("designMinutes", tracked)}>
         Use the {tracked} min you spent designing</button>}
       {more && <p className="prepare-detail">Printing time and your own time are counted separately. Covers everything on this plate.</p>}
+      <label className="show-check"><input type="checkbox" checked={keep} onChange={event => {
+        const next = event.currentTarget.checked;
+        setKeep(next);
+        writePreference("cost-private", !next);
+        change(next ? { ...costing, rates, job } : undefined);
+      }} /> Save these prices in the project file</label>
+      {keep && <p className="prepare-detail">Anyone you give the project file to can see them.</p>}
     </details>
   </section>;
 }

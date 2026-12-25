@@ -382,6 +382,18 @@ test("modern AMS dispatch uses a confirmed route and rejects changes before publ
     active.device.extruder.state = (1 - tool) << 8;
     accepted.local.accept(active);
     assert.equal(accepted.local.read().progress.state, "mismatch", model);
+    // The next job waits until the printer itself reports that this one ended.
+    const next = () => accepted.local.start(accepted.slicer, "sample", [2], async () => true);
+    await assert.rejects(next(), /not been reported as finished/, model);
+    accepted.local.accept(modernReport(tool, { gcode_state: "FINISH", subtask_name: "Someone-else" }));
+    await assert.rejects(next(), /not been reported as finished/, model);
+    accepted.local.accept(modernReport(tool, { gcode_state: "FINISH", subtask_name: command.subtask_name }));
+    assert.equal(accepted.local.read().progress.ended, "finished", model);
+    assert.equal(await next(), true, model);
+    assert.equal(accepted.sent.length, 2, model);
+    // An old FINISH that arrives before the new job starts does not free the printer.
+    accepted.local.accept(modernReport(tool, { gcode_state: "FINISH", subtask_name: accepted.sent[1].subtask_name }));
+    await assert.rejects(next(), /not been reported as finished/, model);
   }
 });
 
@@ -1273,7 +1285,7 @@ test("unverified slicer updates cannot publish a managed installation", async ()
     let launched = false;
     const probe = async () => { launched = true; };
     await assert.rejects(api.installQualifiedOrcaImage(managed, image, new AbortController().signal, probe),
-      process.platform === "darwin" ? /did not match its verified checksum/ : /No automatic slicer update/);
+      ["darwin-arm64", "darwin-x64", "win32-x64", "linux-x64"].includes(`${process.platform}-${process.arch}`) ? /did not match its verified checksum/ : /No automatic slicer update/);
     assert.equal(launched, false);
     assert.deepEqual(await readdir(root), ["unverified.dmg"]);
   } finally { await rm(root, { recursive: true, force: true }); }

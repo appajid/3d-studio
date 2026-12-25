@@ -11,7 +11,7 @@ export type LocalStatus = {
   job: string;
   primaryRoute?: { ready: boolean; nozzle: number | null; firmware?: string; feederFirmware?: string };
 };
-export type LocalProgress = { expected: LocalFeed[]; seen: LocalFeed[]; observed: LocalStatus["active"]; state: "waiting" | "matched" | "mismatch" };
+export type LocalProgress = { expected: LocalFeed[]; seen: LocalFeed[]; observed: LocalStatus["active"]; state: "waiting" | "matched" | "mismatch"; ended?: "finished" | "stopped" };
 export interface LocalPrinterBridge {
   pairLocalPrinter(pairing: LocalPairing): Promise<LocalStatus>;
   disconnectLocalPrinter(): Promise<void>;

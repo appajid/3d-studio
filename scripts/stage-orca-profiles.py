@@ -144,11 +144,18 @@ def main():
             values.update({k: v for k, v in flatten(vendor, role, fragment, (*active, key), dependencies).items() if k not in metadata})
         values.update(local)
         return values
+    # Some reviewed profiles intentionally contain only a subset of inherited fields.
+    # The release manifest still verifies the exact serialized bytes.
+    fields_file = Path(__file__).resolve().with_name("orca-profile-fields.json")
+    snapshot_fields = json.loads(fields_file.read_text()) if fields_file.is_file() else {}
+
     def stage(spec):
         filename, vendor, role, name = spec
         dependencies = set()
         values = flatten(vendor, role, name, dependencies=dependencies)
         values.update({"name": name, "type": role, "from": "system"})
+        if filename in snapshot_fields:
+            values = {key: values[key] for key in snapshot_fields[filename]}
         data = (json.dumps(values, sort_keys=True, ensure_ascii=True, separators=(",", ":")) + "\n").encode()
         return filename, data, dependencies
     packs = [

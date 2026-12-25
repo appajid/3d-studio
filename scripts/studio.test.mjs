@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const source = ["./src/ai/plan.ts", "./src/ai/examples.ts", "./src/ai/prompt.ts", "./src/ai/providers.ts", "./src/desktop/ai-service.ts",
-  "./src/desktop/recovery.ts", "./src/create/showcase.ts", "./src/print/cost.ts", "./src/geometry/solid.ts", "./src/geometry/topology.ts"]
+  "./src/desktop/recovery.ts", "./src/create/showcase.ts", "./src/create/assembly.ts", "./src/ai/saved-plan.ts", "./src/library/project.ts", "./src/desktop/orca-presets.ts", "./src/desktop/unzip.ts", "./src/print/cost.ts", "./src/geometry/solid.ts", "./src/geometry/topology.ts"]
   .map(path => `export * from ${JSON.stringify(path)};`).join("\n");
 const folder = await mkdtemp(join(process.cwd(), ".studio-test-"));
 const outfile = join(folder, "api.mjs");
@@ -15,7 +15,7 @@ let api;
 try {
   await build({ stdin: { contents: source, resolveDir: process.cwd() }, bundle: true, platform: "node", format: "esm", target: "node22",
     loader: { ".wasm": "binary" }, outfile,
-    banner: { js: `import { createRequire } from "node:module"; const require = createRequire(${JSON.stringify(import.meta.url)});` } });
+    banner: { js: `import { createRequire as studioRequire } from "node:module"; const require = studioRequire(${JSON.stringify(import.meta.url)});` } });
   api = await import(`file://${outfile.replaceAll("\\", "/")}`);
 } finally { await rm(folder, { recursive: true, force: true }); }
 const plate = [220, 220, 220];
@@ -24,6 +24,16 @@ const temporary = async t => {
   t.after(() => rm(path, { recursive: true, force: true }));
   return path;
 };
+async function joinPiece(plan, piece) {
+  for (const nudge of api.planNudgesMm) {
+    const members = api.planObjects(plan, "plate", plate, randomUUID, nudge).filter((_, index) => piece === undefined || plan.parts[index].piece === piece);
+    try { return { ...await api.buildSolidGroup(members, {}), members, piece, path: `assets/${randomUUID()}.stl` }; }
+    catch (error) { if (nudge === api.planNudgesMm.at(-1)) throw error; }
+  }
+}
+const solidObject = ({ mesh, centerMm, members, piece, path }) => ({ id: randomUUID(), name: piece ?? "Joined", plateId: members[0].plateId,
+  source: { kind: "mesh", assetPath: path, dimensionsMm: mesh.dimensionsMm }, group: { members, centerMm },
+  transform: { translationMm: centerMm, rotation: [0, 0, 0, 1], scale: [1, 1, 1] } });
 const box = { name: "Block", shape: "box", size: ["w", 20, 10], at: [0, 0, 5] };
 const planOf = (change = {}) => ({ title: "Block", summary: "", sizes: [{ id: "w", label: "Width", value: 30, min: 10, max: 50 }], parts: [box], ...change });
 
@@ -57,12 +67,14 @@ test("ready-made designs join into one closed solid across their size ranges", a
   for (const { name, plan } of api.aiExamples) {
     for (const pick of [size => size.value, size => size.min, size => size.max]) {
       const sized = api.readAiPlan({ ...plan, sizes: plan.sizes.map(size => ({ ...size, value: pick(size) })) });
-      let built;
-      for (const nudge of api.planNudgesMm) {
-        try { built = await api.buildSolidGroup(api.planObjects(sized, "plate", plate, randomUUID, nudge), {}); break; }
-        catch (error) { if (nudge === api.planNudgesMm.at(-1)) throw new Error(`${name}: ${error.message}`); }
+      const names = api.planPieces(sized), solids = [];
+      for (const piece of names.length ? names : [undefined]) {
+        const built = await joinPiece(sized, piece).catch(error => { throw new Error(`${name}: ${error.message}`); });
+        assert.equal(api.topology(built.mesh.positions).report.shells, 1, name);
+        solids.push(built);
       }
-      assert.equal(api.topology(built.mesh.positions).report.shells, 1, name);
+      if (solids.length > 1) await assert.rejects(api.buildSolidGroup(solids.map(solidObject), Object.fromEntries(solids.map(item => [item.path, item.mesh])), "intersection"),
+        undefined, `${name}: separate parts must not overlap`);
     }
   }
 });
@@ -222,4 +234,93 @@ test("parts are added from the bottom up and never overlap when spread apart", (
   moved.forEach((a, i) => moved.slice(i + 1).forEach(b =>
     assert.ok([0, 1, 2].some(axis => a.max[axis] <= b.min[axis] || b.max[axis] <= a.min[axis]))));
   assert.equal(api.realSize([180, 12.34, 100]), "18 cm × 12.3 mm × 10 cm");
+});
+
+const lidded = () => api.readAiPlan(structuredClone(api.aiExamples.find(({ id }) => id === "lidded-box").plan));
+const boundsOf = async objects => objects.map(object => {
+  const { dimensionsMm: size } = object.source, [x, y, z] = object.transform.translationMm;
+  return { min: [x - size[0] / 2, y - size[1] / 2, z - size[2] / 2], max: [x + size[0] / 2, y + size[1] / 2, z + size[2] / 2] };
+});
+
+test("separate pieces are named, checked and kept apart", () => {
+  const plan = lidded();
+  assert.deepEqual(api.planPieces(plan), ["Box", "Lid"]);
+  assert.deepEqual(plan.flip, ["Lid"]);
+  assert.deepEqual(api.readAiPlan(JSON.parse(JSON.stringify(plan))), plan, "a saved design reads back unchanged");
+  const parts = [box, { ...box, piece: "Lid" }];
+  assert.throws(() => api.readAiPlan(planOf({ parts: [...parts, { ...box, piece: "Base" }] })), /name of the piece/);
+  assert.throws(() => api.readAiPlan(planOf({ parts: [{ ...box, piece: "Base" }, { ...box, piece: "Lid", hole: true }] })), /at least one solid/);
+  assert.deepEqual(api.planPieces(api.readAiPlan(planOf({ parts: [{ ...box, piece: "Only" }] }))), [], "one piece is an ordinary design");
+});
+
+test("parts lie side by side for printing and go back together exactly", async () => {
+  const plan = lidded(), id = randomUUID(), names = api.planPieces(plan);
+  const assembled = (await Promise.all(names.map(async name => ({ ...api.inAssembly(solidObject(await joinPiece(plan, name)), id, name), aiPlan: plan }))));
+  const bounds = await boundsOf(assembled);
+  const laid = api.layOutParts(assembled.map((object, index) => ({ object, bounds: bounds[index], flip: plan.flip.includes(object.name) })), plate);
+  const flat = await boundsOf(laid);
+  for (const { min, max } of flat) { assert.ok(Math.abs(min[2]) < 1e-6); assert.ok(min[0] >= 0 && max[0] <= plate[0] && min[1] >= 0 && max[1] <= plate[1]); }
+  assert.ok(flat[0].max[0] < flat[1].min[0] || flat[0].max[1] < flat[1].min[1]);
+  assert.deepEqual(laid[1].transform.rotation, [1, 0, 0, 0], "the lid prints upside down");
+  const gap = objects => objects[1].transform.translationMm.map((value, axis) => value - objects[0].transform.translationMm[axis]);
+  const together = api.assembleObjects(laid);
+  gap(together).forEach((value, axis) => assert.ok(Math.abs(value - gap(assembled)[axis]) < 1e-6));
+  assert.deepEqual(together[1].transform.rotation, [0, 0, 0, 1]);
+  assert.equal(api.assembleObjects([laid[0]])[0], laid[0], "one part alone stays where it is");
+  assert.equal(api.assembleObjects([...laid, { ...laid[1], id: "copy" }]).length, 2, "an extra copy is not a second lid");
+  // The size sliders come back from either part, unless a shape was changed by hand.
+  const saved = api.savedPlan(laid[1], laid, plate);
+  assert.deepEqual(saved.plan, plan);
+  assert.deepEqual(saved.ids, laid.map(object => object.id));
+  assert.equal(api.savedPlan(laid[1], [laid[1]], plate), undefined, "the box is missing");
+  const edited = structuredClone(laid);
+  edited[0].group.members[0].source.parameters.widthMm += 5;
+  assert.equal(api.savedPlan(edited[1], edited, plate), undefined);
+});
+
+test("a moved AI part keeps its sliders and its place", () => {
+  const plan = api.readAiPlan(planOf({ parts: [{ ...box, at: ["w / 10", 0, 5] }] }));
+  const [made] = api.planObjects(plan, "plate", plate, randomUUID);
+  const move = (object, by) => ({ ...object, transform: { ...object.transform, translationMm: object.transform.translationMm.map((v, i) => v + by[i]) } });
+  const first = api.savedPlan(move({ ...made, aiPlan: plan }, [12, -4, 0]), [], plate);
+  assert.deepEqual(first.plan.parts[0].at, ["(w / 10) + 12", -4, 5]);
+  assert.deepEqual(first.plan.sizes, plan.sizes);
+  const again = api.savedPlan(move({ ...api.planObjects(first.plan, "plate", plate, randomUUID)[0], aiPlan: first.plan }, [3, 0, 0]), [], plate);
+  assert.equal(again.plan.parts[0].at[0], "(w / 10) + 15", "moving again does not make the formula longer");
+  assert.equal(api.savedPlan({ ...made, transform: { ...made.transform, scale: [2, 1, 1] }, aiPlan: plan }, [], plate), undefined);
+});
+
+test("prices, design time, sliders and assembly travel in the project file", async () => {
+  const plate1 = randomUUID(), plan = lidded(), set = randomUUID();
+  const built = await Promise.all(api.planPieces(plan).map(name => joinPiece(plan, name)));
+  const reId = object => ({ ...object, plateId: plate1, group: { ...object.group, members: object.group.members.map(member => ({ ...member, plateId: plate1 })) } });
+  const objects = built.map((item, index) => reId({ ...api.inAssembly(solidObject(item), set, api.planPieces(plan)[index]), aiPlan: plan }));
+  const costing = { rates: api.readRates({ currency: "INR", spoolPrice: 1200, taxPercent: 18 }), job: api.readJob({ copies: 5 }), designSeconds: 900 };
+  const project = { id: randomUUID(), title: "Box", createdAt: new Date().toISOString(), revision: 1, plate: { id: plate1, title: "Plate 1", sizeMm: [256, 256, 256] },
+    design: { revision: 1, objects }, assets: built.map(item => ({ path: item.path, name: "part", bytes: item.bytes })), costing };
+  const back = api.decodeProject(api.encodeProject(project, "0.7.7"));
+  assert.deepEqual(back.costing, costing);
+  assert.deepEqual(back.design.objects, objects);
+  assert.throws(() => api.encodeProject({ ...project, design: { revision: 1, objects: [{ ...objects[0], aiPlan: { title: "x", sizes: [], parts: [] } }, objects[1]] } }, "0.7.7"));
+  assert.equal(api.decodeProject(api.encodeProject({ ...project, costing: { rates: "junk", designSeconds: -4 } }, "0.7.7")).costing?.designSeconds, undefined);
+});
+
+test("downloaded slicer archives unpack exactly and cannot write outside their folder", async t => {
+  const { zipSync, strToU8 } = await import("fflate");
+  const path = await temporary(t), archive = join(path, "a.zip");
+  const signal = new AbortController().signal, big = new Uint8Array(300_000).map((_, i) => i % 251);
+  await writeFile(archive, zipSync({ "app/run.exe": big, "app/empty.txt": new Uint8Array(), "app/raw.bin": [strToU8("raw"), { level: 0 }] }));
+  await api.unzip(archive, join(path, "out"), signal, 1e6);
+  assert.deepEqual(new Uint8Array(await readFile(join(path, "out", "app", "run.exe"))), big);
+  assert.equal(await readFile(join(path, "out", "app", "raw.bin"), "utf8"), "raw");
+  await assert.rejects(api.unzip(archive, join(path, "small"), signal, 1000));
+  await writeFile(archive, zipSync({ "../evil.txt": strToU8("x") }));
+  await assert.rejects(api.unzip(archive, join(path, "bad"), signal, 1e6), /unsafe/);
+  assert.ok(!(await readdir(path)).includes("evil.txt"));
+});
+
+test("printer settings that differ from the reviewed ones are refused", async t => {
+  const path = join(await temporary(t), "presets");
+  await assert.rejects(api.preparePresets(path, new AbortController().signal, async () => Response.json({ name: "changed" })), /fingerprints|missing/);
+  await assert.rejects(readdir(path));
 });

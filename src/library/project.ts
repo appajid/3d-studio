@@ -1,5 +1,8 @@
 import { isAssetPatternSettings, validAssetPatternMembers, validAssetPatternRotation, type AssetPattern } from "../create/asset-pattern";
 import { maxLayoutGuides } from "../create/layout-guides";
+import { validAssemblyPlace } from "../create/assembly";
+import { readAiPlan } from "../ai/plan";
+import { readCosting } from "../print/cost";
 import { isLinkedPattern } from "../create/linked-pattern";
 import { isDesignMaterial } from "../create/material-mass";
 import { validMeshFaceIndices } from "../create/mesh-face-selection";
@@ -185,6 +188,12 @@ function validateObject(object: unknown, plateId: string, paths: Set<string>, id
       object.componentLink.slot < 0 || object.componentLink.slot >= maxObjects ||
       (object.componentLink.revision !== undefined && (typeof object.componentLink.revision !== "number" ||
         !Number.isSafeInteger(object.componentLink.revision) || object.componentLink.revision < 1)))) return fail();
+  // Extras that older versions of the app ignore, so they do not need a new file version.
+  if (object.assembly !== undefined && !validAssemblyPlace(object.assembly)) return fail();
+  if (object.aiPlan !== undefined) {
+    if (JSON.stringify(object.aiPlan).length > 60_000) return fail();
+    try { readAiPlan(object.aiPlan); } catch { return fail(); }
+  }
   if (object.role !== undefined && object.role !== "hole") return fail();
   if (object.opacityPercent !== undefined && !validDesignOpacity(object.opacityPercent)) return fail();
   if (object.color !== undefined && !validDesignColor(object.color)) return fail();
@@ -539,6 +548,7 @@ export function encodeProject(input: Project, appVersion: string, format: typeof
     ...(input.printSetup ? { setup: input.printSetup } : {}),
     ...(input.filamentPlan ? { filamentPlan: input.filamentPlan } : {}),
     ...(input.resinSetup ? { resinSetup: input.resinSetup } : {}),
+    ...(readCosting(input.costing) ? { costing: readCosting(input.costing) } : {}),
   };
   const payloads = Object.fromEntries(input.assets.map(asset => [asset.path, asset.bytes]));
   return zipSync({ "manifest.json": jsonBytes(manifest), [designPath]: design, ...(plates ? { [platesPath]: plates } : {}), ...payloads }, { level: 0 });
@@ -588,7 +598,9 @@ export function decodeProject(bytes: Uint8Array, format: typeof projectFormat | 
         (schema === 9 && record(item.printSetup) && (item.printSetup.materialTuning !== undefined || item.printSetup.purge !== undefined || item.printSetup.surfacePaint !== undefined || item.printSetup.secondPrintTool !== undefined)) ||
         (schema < 11 && record(item.printSetup) && (isPrusaModel(item.printSetup.printer) || item.printSetup.prusaAssignments !== undefined)) ||
         JSON.stringify(item.plate) !== JSON.stringify((manifest.plates as unknown[])[i + 1])))) return fail();
+  const costing = readCosting(manifest.costing);
   const project = {
+    ...(costing ? { costing } : {}),
     ...(otherPlates ? { otherPlates } : {}),
     ...(manifest.filamentPlan !== undefined ? { filamentPlan: manifest.filamentPlan } : {}),
     ...(manifest.resinSetup !== undefined ? { resinSetup: manifest.resinSetup } : {}),

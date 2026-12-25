@@ -388,7 +388,7 @@ if (firstInstance) app.whenReady().then(async () => {
     if (!isResinFormat(format)) throw new Error("Choose a supported resin printer.");
     const result = await dialog.showOpenDialog(currentWindow(), {
       title: `Choose PrusaSlicer ${prusaVersion}`, properties: ["openFile"],
-      filters: [{ name: "PrusaSlicer application", extensions: ["app"] }],
+      filters: [{ name: "PrusaSlicer application", extensions: [process.platform === "darwin" ? "app" : "exe"] }],
     });
     return result.canceled || !result.filePaths[0] ? resin.status(format) : slicer.choosePrusaApp(result.filePaths[0], resinProfiles[format].vendor);
   });

@@ -88,7 +88,7 @@ export function LocalPrinterPanel({ job, settings, disabled }: { job: SliceSumma
     mapping.length === job.materials.length && mapping.every(tray =>
       tray === "external" ? job.materials.length === 1 : !status.extraFeeders && status.slots[tray - 1].occupied === true) &&
     (!status.primaryRoute || (status.primaryRoute.ready && mapping.length === 1 && mapping[0] !== "external")) &&
-    unique && !mismatch && !progress && Boolean(status && ["IDLE", "FINISH", "FAILED"].includes(status.state));
+    unique && !mismatch && (!progress || Boolean(progress.ended)) && Boolean(status && ["IDLE", "FINISH", "FAILED"].includes(status.state));
   return <>
     <button disabled={disabled} onClick={() => { panel.current?.showModal(); setOpen(true); }}>Printer</button>
     <dialog ref={panel} className="local-printer" aria-labelledby="local-printer-title"
@@ -176,7 +176,8 @@ export function LocalPrinterPanel({ job, settings, disabled }: { job: SliceSumma
             if (await window.studio.startLocalPrint(job.id, mapping)) setNote("Print accepted. Watching the active slot.");
           });
         }}>Review and confirm start</button>
-        {progress && <p role="status">Expected {progress.expected.map(tray => sourceName(tray)).join(", ")} · {progress.state === "waiting" ?
+        {progress?.ended && <p role="status"><strong>{progress.ended === "finished" ? "Your print has finished." : "Your print has stopped."}</strong> Clear the build plate before you start another one.</p>}
+        {progress && !progress.ended && <p role="status">Expected {progress.expected.map(tray => sourceName(tray)).join(", ")} · {progress.state === "waiting" ?
           progress.seen.length ? `Observed ${progress.seen.map(tray => sourceName(tray)).join(", ")}. Watching for the remaining slot.` : "Waiting for printed layers" : progress.state === "matched" ?
           `Printer reported ${progress.seen.map(tray => sourceName(tray)).join(", ")} during printing` :
           progress.observed === null ? "Tool mismatch. Check the active nozzle at the machine." :

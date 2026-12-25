@@ -12,6 +12,9 @@ import { catalogShapes, isCatalogShape, type CatalogShape } from "./catalog-shap
 import type { SolidFinish } from "./solid-finish";
 import type { RoundedPrimitive } from "./rounded-primitive";
 import type { EdgeTreatment } from "./edge-treatment";
+import type { AssemblyPlace } from "./assembly";
+import type { AiPlan } from "../ai/plan";
+import type { ProjectCosting } from "../print/cost";
 import { loftBounds, type Loft } from "./loft";
 import { sweepBounds, type Sweep } from "./sweep";
 import { revolveBounds, type Revolve } from "./revolve";
@@ -67,6 +70,9 @@ export interface ObjectNode {
   opacityPercent?: number;
   designMaterial?: DesignMaterial;
   colorMode?: "members";
+  /** The adjustable design this part was made from. */
+  aiPlan?: AiPlan;
+  assembly?: AssemblyPlace;
   hidden?: true;
   locked?: true;
   group?: { members: ObjectNode[]; centerMm: Vec3; operation?: Exclude<GroupOperation, "union">; bundles?: DesignBundle[]; finish?: SolidFinish };
@@ -101,6 +107,7 @@ export interface Project extends PlateWorkspace {
   revision: number;
   assets: ModelAsset[];
   otherPlates?: PlateWorkspace[];
+  costing?: ProjectCosting;
 }
 
 export const maxPlates = 8;
