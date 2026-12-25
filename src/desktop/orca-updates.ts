@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { orcaVersion } from "../print/setup";
 import { unzip } from "./unzip";
@@ -88,14 +89,57 @@ export async function verifyOrcaDiskImage(image: string, signal: AbortSignal) {
   }
 }
 
-async function downloadOrcaImage(path: string, signal: AbortSignal) {
-  const artifact = qualifiedArtifact();
-  let url: URL = new URL(artifact.url);
+type DownloadOptions = { artifact?: { url: string; bytes: number }; fetcher?: typeof fetch; quietMs?: number; pauseMs?: number;
+  progress?: (received: number, total: number) => void };
+
+/**
+ * Downloads the slicer. When the connection drops or goes quiet it reconnects and carries on from the last
+ * byte received, and gives up after five tries in a row without any new data.
+ */
+export async function downloadOrcaImage(path: string, signal: AbortSignal, options: DownloadOptions = {}) {
+  const { artifact = qualifiedArtifact(), quietMs = 45_000, pauseMs = 2_000, progress } = options;
+  let received = 0;
+  for (let failures = 0; received < artifact.bytes;) {
+    const before = received, attempt = new AbortController();
+    let watchdog = setTimeout(() => attempt.abort(new Error("The slicer download went quiet.")), quietMs);
+    try {
+      const both = AbortSignal.any([signal, attempt.signal]);
+      const response = await openDownload(artifact.url, received, both, options.fetcher ?? fetch);
+      // Some servers ignore the request to resume and send the whole file again.
+      if (received && response.status !== 206) received = 0;
+      const counter = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          clearTimeout(watchdog);
+          watchdog = setTimeout(() => attempt.abort(new Error("The slicer download went quiet.")), quietMs);
+          if (received + chunk.length > artifact.bytes) return done(new Error("The slicer download exceeds its expected size."));
+          done(null, chunk);
+        },
+      });
+      const file = createWriteStream(path, { flags: received ? "r+" : "w", start: received, mode: 0o600 });
+      const written = received;
+      const count = () => { received = written + file.bytesWritten; progress?.(received, artifact.bytes); };
+      counter.on("data", count);
+      try {
+        await pipeline(Readable.fromWeb(response.body as unknown as NodeReadableStream<Uint8Array>), counter, file, { signal: both });
+      } finally { count(); }
+      if (received < artifact.bytes) throw new Error("The slicer download stopped early.");
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof Error && /exceeds|outside GitHub/.test(error.message)) throw error;
+      failures = received > before ? 1 : failures + 1;
+      if (failures >= 5) throw error;
+      await delay(pauseMs * failures, undefined, { signal });
+    } finally { clearTimeout(watchdog); }
+  }
+}
+
+async function openDownload(address: string, from: number, signal: AbortSignal, fetcher: typeof fetch) {
+  let url = new URL(address);
   for (let redirects = 0; redirects < 4; redirects++) {
     if (url.protocol !== "https:" || !["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"].includes(url.hostname)) {
       throw new Error("The slicer download redirected outside GitHub release storage.");
     }
-    const response = await fetch(url, { signal, redirect: "manual" });
+    const response = await fetcher(url, { signal, redirect: "manual", headers: from ? { range: `bytes=${from}-` } : {} });
     const location = response.headers.get("location");
     if (response.status >= 300 && response.status < 400 && location) {
       await response.body?.cancel();
@@ -103,16 +147,7 @@ async function downloadOrcaImage(path: string, signal: AbortSignal) {
       continue;
     }
     if (!response.ok || !response.body) throw new Error("The slicer download could not be completed.");
-    let received = 0;
-    const sizeLimit = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        received += chunk.length;
-        if (received > artifact.bytes) done(new Error("The slicer download exceeds its expected size."));
-        else done(null, chunk);
-      },
-    });
-    await pipeline(Readable.fromWeb(response.body as unknown as NodeReadableStream<Uint8Array>), sizeLimit, createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
-    return;
+    return response;
   }
   throw new Error("The slicer download redirected too many times.");
 }
@@ -188,7 +223,7 @@ async function installQualifiedOrcaArchive(root: string, archive: string, signal
 }
 
 export async function downloadAndInstallOrca(root: string, signal: AbortSignal,
-  verifyBinary: (binary: string, signal: AbortSignal) => Promise<void>) {
+  verifyBinary: (binary: string, signal: AbortSignal) => Promise<void>, progress?: DownloadOptions["progress"]) {
   const artifact = qualifiedArtifact();
   await mkdir(root, { recursive: true, mode: 0o700 });
   const storage = await statfs(root);
@@ -198,7 +233,7 @@ export async function downloadAndInstallOrca(root: string, signal: AbortSignal,
   const scratch = await mkdtemp(join(root, ".download-"));
   const image = join(scratch, "OrcaSlicer.download");
   try {
-    await downloadOrcaImage(image, AbortSignal.any([signal, AbortSignal.timeout(60 * 60_000)]));
+    await downloadOrcaImage(image, AbortSignal.any([signal, AbortSignal.timeout(3 * 60 * 60_000)]), { progress });
     await (process.platform === "darwin" ? installQualifiedOrcaImage : installQualifiedOrcaArchive)(root, image, signal, verifyBinary);
   } finally {
     await rm(scratch, { recursive: true, force: true });

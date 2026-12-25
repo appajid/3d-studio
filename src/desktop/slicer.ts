@@ -159,6 +159,7 @@ export class Slicer {
   private active?: { id: string; controller: AbortController; ended: Promise<void> };
   private result?: Result;
   private orcaUpdate?: { controller: AbortController; done: Promise<void> };
+  private orcaUpdatePercent = 0;
   private orcaUpdateFailure?: { retryAt: number; message: string };
   private closing = false;
 
@@ -231,8 +232,10 @@ export class Slicer {
     if (!this.orcaUpdate) {
       const controller = new AbortController();
       this.orcaUpdateFailure = undefined;
+      this.orcaUpdatePercent = 0;
       const done = (async () => {
-        if (needs === "engine") await downloadAndInstallOrca(root, controller.signal, (binary, signal) => this.verifyBinary(binary, signal, 90_000));
+        if (needs === "engine") await downloadAndInstallOrca(root, controller.signal, (binary, signal) => this.verifyBinary(binary, signal, 90_000),
+          (received, total) => { this.orcaUpdatePercent = Math.floor(received / total * 100); });
         if (!await this.profiles(allPresets).catch(() => undefined)) await preparePresets(join(root, presetFolder), controller.signal);
       })().catch(error => {
           if (!controller.signal.aborted) {
@@ -246,7 +249,8 @@ export class Slicer {
       this.orcaUpdate = { controller, done };
     }
     return { ready: false, updating: true, message: needs === "engine"
-      ? `Getting printing ready. This happens once and downloads about ${megabytes} MB from OrcaSlicer. You can keep designing.`
+      ? `Getting printing ready. This happens once and downloads about ${megabytes} MB from OrcaSlicer. ${this.orcaUpdatePercent < 100
+        ? `${this.orcaUpdatePercent}% done.` : "Downloaded, now checking it."} You can keep designing.`
       : "Getting the printer settings. This happens once and takes a moment." };
   }
 

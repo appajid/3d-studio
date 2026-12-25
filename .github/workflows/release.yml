@@ -41,7 +41,7 @@ jobs:
           sudo apt-get install -y -qq xvfb libopengl0 libglu1-mesa libwebkit2gtk-4.1-0
       - run: npm ci --ignore-scripts
       - run: npm test
-      - run: npm run package
+      - run: npm run package || (sleep 20 && npm run package)
       - name: Archive the app
         run: |
           mkdir -p out unpacked "$CHECK_DIR"

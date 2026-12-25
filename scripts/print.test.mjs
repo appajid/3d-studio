@@ -1311,3 +1311,35 @@ test("the slicer can prepare its engine again after a macOS window closes and re
   service.reopen();
   assert.equal((await service.status("p1s")).updating, true);
 });
+
+test("a slicer download that goes quiet reconnects and carries on where it stopped", async t => {
+  const folder = await mkdtemp(join(tmpdir(), "studio-download-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const whole = Buffer.from(Array.from({ length: 5000 }, (_, index) => index % 251)), path = join(folder, "slicer");
+  const artifact = { url: "https://github.com/OrcaSlicer/file", bytes: whole.length };
+  const part = (from, to, end) => new ReadableStream({ start(stream) { stream.enqueue(whole.subarray(from, to)); if (end) stream.close(); } });
+  const asked = [], seen = [], signal = new AbortController().signal;
+  await api.downloadOrcaImage(path, signal, { artifact, quietMs: 150, pauseMs: 1, progress: received => seen.push(received),
+    fetcher: async (_url, { headers }) => {
+      asked.push(headers.range);
+      if (asked.length === 1) return new Response(part(0, 2000, false)); // goes quiet and never ends
+      if (asked.length === 2) throw new TypeError("fetch failed");
+      if (asked.length === 3) return new Response(part(2000, 3500, true), { status: 206 }); // stops early
+      return new Response(part(3500, 5000, true), { status: 206 });
+    } });
+  assert.deepEqual(asked, [undefined, "bytes=2000-", "bytes=2000-", "bytes=3500-"]);
+  assert.deepEqual(await readFile(path), whole);
+  assert.equal(seen.at(-1), whole.length);
+  // A server that cannot resume starts the file again.
+  let calls = 0;
+  await api.downloadOrcaImage(path, signal, { artifact, quietMs: 150, pauseMs: 1,
+    fetcher: async () => new Response(calls++ ? part(0, 5000, true) : part(0, 700, false)) });
+  assert.deepEqual(await readFile(path), whole);
+  // No data at all gives up instead of waiting for ever, and other addresses are refused.
+  calls = 0;
+  await assert.rejects(api.downloadOrcaImage(path, signal, { artifact, quietMs: 20, pauseMs: 1,
+    fetcher: (_url, { signal }) => { calls++; return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))); } }), /quiet/);
+  assert.equal(calls, 5);
+  await assert.rejects(api.downloadOrcaImage(path, signal, { artifact, pauseMs: 1,
+    fetcher: async () => new Response(null, { status: 302, headers: { location: "https://example.com/x" } }) }), /outside GitHub/);
+});

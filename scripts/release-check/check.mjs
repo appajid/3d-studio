@@ -1,6 +1,6 @@
 // Uses a packaged app the way a new user would: design, save, reopen, set up printing, slice and export.
 import assert from "node:assert/strict";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { arch, platform, release } from "node:os";
 import { _electron as electron } from "playwright";
@@ -98,7 +98,9 @@ try {
   if (page) {
     report.body = await page.locator("body").innerText({ timeout: 3_000 }).catch(() => "");
     await shot("failure").catch(() => {});
-    console.log(report.body.slice(0, 3_000));
+    console.log(report.body.slice(0, 1_500), "\n...\n", report.body.slice(-1_200));
+    for (const file of await readdir(join(profile, "slicer-engines"), { recursive: true }).catch(() => []))
+      if (file.split(/[\\/]/).length < 3) console.log(file, (await stat(join(profile, "slicer-engines", file)).catch(() => null))?.size);
   }
   process.exitCode = 1;
   console.error(error);

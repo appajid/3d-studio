@@ -7,7 +7,7 @@
 - **AI Studio**: pick a ready-made design and adjust its sizes, or describe a part in your own words. Designs can come as separate parts that fit together. Describing a part is optional, needs the internet and uses your own key. Google Gemini and OpenRouter have free options.
 - **See it for real**: view a design in a drawing room, on a desk, in a kitchen, on a wall, outdoors or in your own photo. Watch it go together, or look at each part alone.
 - **Cost estimate**: material, electricity, machine time and design time, with prices saved in the project if you want.
-- **Printing sets itself up**: the app downloads OrcaSlicer 2.5.3 and its printer settings once (about 200 MB, or 365 MB on a Mac) and checks every file.
+- **Printing sets itself up**: the app downloads OrcaSlicer 2.5.3 and its printer settings once (about 200 MB, or 365 MB on a Mac), checks every file, and carries on by itself if the connection drops.
 - **Crash recovery**: unsaved work is copied automatically and offered back.
 - The Windows printing fix from v0.7.7-rc1-windows-fix is included.
 
