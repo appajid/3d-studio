@@ -102,5 +102,11 @@ jobs:
           (cd out && sha256sum 3D-Studio-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
           test "$(ls out/3D-Studio-* | wc -l)" = 4
           cp docs/install.md out/INSTALL.md
-          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --prerelease \
-            --title "3D Studio $GITHUB_REF_NAME · Three Studios and AI" --notes-file docs/release-notes.md
+          title="3D Studio $GITHUB_REF_NAME · Three Studios and AI"
+          # The release may already exist when the tag was made on the GitHub website.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --prerelease --title "$title" --notes-file docs/release-notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --verify-tag --prerelease --title "$title" --notes-file docs/release-notes.md
+          fi
