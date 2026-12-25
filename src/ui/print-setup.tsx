@@ -4,6 +4,8 @@ import { ObjectTuningPanel } from "./object-tuning";
 import { coreChoices, coreNumbers, coreOverrides, type CoreChoicesField, type CoreControls } from "../print/core-controls";
 import { extendedBambuModel, isLocalBambuModel } from "../printer/bambu-models";
 import { useState } from "react";
+import { CostEstimate } from "./cost-estimate";
+import { useLevel } from "./level";
 import { BambuHandoff } from "./bambu-handoff";
 import type { HandoffRequest, HandoffResult } from "../printer/bambu";
 import type { EngineStatus, SliceSummary } from "../print/api";
@@ -11,24 +13,23 @@ import { isBambuOfflineModel, defaultPrintSettings, materials, overrideSpecs, pr
   type OverrideKey, type PrintSettings, type PrinterId } from "../print/setup";
 
 const quantity = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-type Mode = "Simple" | "Advanced" | "Expert";
 type IntentField = "detail" | "finish" | "strength" | "speed" | "materialUse" | "supports";
 const intentOverrides: Partial<Record<IntentField, OverrideKey>> = {
   detail: "layer_height", finish: "outer_wall_speed", strength: "wall_loops",
   speed: "outer_wall_speed", materialUse: "sparse_infill_density",
 };
-const choices: { field: IntentField; label: string; description: string; values: Record<string, string> }[] = [
-  { field: "detail", label: "Surface detail", description: "Finer layers show more detail and usually take longer.",
+const choices: { field: IntentField; label: string; plain: string; description: string; values: Record<string, string> }[] = [
+  { field: "detail", label: "Surface detail", plain: "How fine should it look?", description: "Finer layers show more detail and usually take longer.",
     values: { draft: "Draft", standard: "Standard", fine: "Fine", "ultra-fine": "Ultra Fine" } },
-  { field: "finish", label: "Surface finish", description: "Smoother finishes slow the outer walls and top surfaces.",
+  { field: "finish", label: "Surface finish", plain: "How smooth should the outside be?", description: "Smoother finishes slow the outer walls and top surfaces.",
     values: { standard: "Standard", smooth: "Smooth", "extra-smooth": "Extra Smooth" } },
-  { field: "strength", label: "Strength", description: "More walls and internal fill can make a part stronger.",
+  { field: "strength", label: "Strength", plain: "How strong should it be?", description: "More walls and internal fill can make a part stronger.",
     values: { light: "Lightweight", balanced: "Balanced", strong: "Strong", "extra-strength": "Extra Strength" } },
-  { field: "speed", label: "Printing pace", description: "Slower paths give the printer more time to place material.",
+  { field: "speed", label: "Printing pace", plain: "How fast should it print?", description: "Slower paths give the printer more time to place material.",
     values: { quiet: "Quiet", normal: "Normal", fast: "Fast" } },
-  { field: "materialUse", label: "Material use", description: "Economical uses less internal fill at the selected strength.",
+  { field: "materialUse", label: "Material use", plain: "Save material?", description: "Economical uses less internal fill at the selected strength.",
     values: { balanced: "Balanced", economical: "Economical" } },
-  { field: "supports", label: "Supports", description: "Temporary structures hold up areas that would otherwise print in mid-air.",
+  { field: "supports", label: "Supports", plain: "Props under overhanging parts", description: "Temporary structures hold up areas that would otherwise print in mid-air.",
     values: { automatic: "Automatic", "only-where-needed": "Only Where Needed", off: "Off" } },
 ];
 
@@ -59,7 +60,7 @@ export function PrintOptions({ settings, change, disabled, editCustom, importCus
   settings: PrintSettings; change: (value: PrintSettings) => void; disabled: boolean;
   objects: ObjectNode[]; editCustom: () => void; importCustom: () => void; exportCustom: () => void;
 }) {
-  const [mode, setMode] = useState<Mode>("Simple");
+  const { level, more, all } = useLevel();
   const [query, setQuery] = useState("");
   const printer = printPrinterFor(settings);
   const externalControls = isBambuOfflineModel(settings.printer) || isPrusaModel(settings.printer);
@@ -68,6 +69,8 @@ export function PrintOptions({ settings, change, disabled, editCustom, importCus
     : id === settings.printer || target.label.toLowerCase().includes(query.trim().toLowerCase()));
   const custom = Object.keys(settings.overrides).length;
   const coreCount = Object.keys(settings.core ?? {}).length;
+  const tuned = Object.keys(settings.objectTuning ?? {}).length + Object.keys(settings.materialTuning ?? {}).length +
+    Object.keys(settings.purge ?? {}).length;
   function updateCore(field: keyof CoreControls, value: string | number | undefined) {
     const core = { ...settings.core, ...(value === undefined ? {} : { [field]: value }) };
     if (value === undefined) delete core[field];
@@ -77,7 +80,7 @@ export function PrintOptions({ settings, change, disabled, editCustom, importCus
   let resolved: ReturnType<typeof resolveSettings> | undefined;
   try { resolved = settings.printer ? resolveSettings(settings) : undefined; } catch { /* Show error in review panel */ }
   return <div className="print-options" inert={disabled}>
-    <div className="panel-kicker"><span className="live-dot" /> Print Setup</div>
+    <div className="panel-kicker"><span className="live-dot" /> Print Studio</div>
     <h1>Set up your print</h1>
     <label className="print-field">Find a printer
       <input type="search" placeholder="Brand or model" value={query} onChange={event => setQuery(event.target.value)} />
@@ -89,11 +92,11 @@ export function PrintOptions({ settings, change, disabled, editCustom, importCus
         {catalog.map(([id, target]) => <option value={id} key={id}>{id === "custom" ? settings.customPrinter!.name : target.label}</option>)}
       </select>
     </label>
-    <div className="prepare-actions">
+    {(more || settings.customPrinter) && <div className="prepare-actions">
       <button type="button" onClick={editCustom}>{settings.customPrinter ? "Edit custom printer" : "Create custom printer"}</button>
       <button type="button" onClick={importCustom}>Import printer profile</button>
       {settings.customPrinter && <button type="button" onClick={exportCustom}>Export printer profile</button>}
-    </div>
+    </div>}
     {!!printer?.bed && settings.printer !== "custom" && <p className="prepare-detail">Build surface · {printer.bed}</p>}
     {printer && !isLocalBambuModel(settings.printer) && <p className="prepare-detail">
       {"machineBounds" in printer ? "Offline slicing · primary nozzle" : "Offline slicing and G-code export"}
@@ -106,22 +109,19 @@ export function PrintOptions({ settings, change, disabled, editCustom, importCus
       </select>
     </label>
     {!!printer && <p className="prepare-detail">{printer.materials[settings.material].split(" @")[0]}</p>}
-    <div className="print-modes" aria-label="Settings detail">
-      {(["Simple", "Advanced", "Expert"] as const).map(value => <button key={value} aria-pressed={value === mode}
-        onClick={() => setMode(value)}>{value}</button>)}
-    </div>
-    {custom > 0 && <p className="prepare-copy">{custom} custom {custom === 1 ? "value stays" : "values stay"} active in every mode.</p>}
-    {choices.map(({ field, label, description, values }) =>
-      <label className="print-field" key={field}>{label}
-        <select aria-label={label} value={settings[field]} onChange={event => change({ ...settings, [field]: event.target.value })}>
+    {!more && custom + coreCount + tuned > 0 && <p className="prepare-copy custom-notice" role="status">Custom settings are in use. Choose Advanced at the top of the window to see them.</p>}
+    {more && custom > 0 && <p className="prepare-copy">{custom} custom {custom === 1 ? "value stays" : "values stay"} active at every level.</p>}
+    {choices.map(({ field, label, plain, description, values }) =>
+      <label className="print-field" key={field}>{more ? label : plain}
+        <select aria-label={more ? label : plain} value={settings[field]} onChange={event => change({ ...settings, [field]: event.target.value })}>
           {Object.entries(values).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
         </select>
-        {mode !== "Simple" && <small>{description}</small>}
+        {more && <small>{description}</small>}
         {intentOverrides[field] && settings.overrides[intentOverrides[field]] !== undefined &&
           <small>{field === "finish" || field === "strength" || field === "speed"
             ? "A custom value still controls part of this choice." : "A custom value still controls this choice."}</small>}
       </label>)}
-    {mode !== "Simple" && <section className="print-override-section">
+    {more && <section className="print-override-section">
       <h2>Custom values</h2>
       <p className="prepare-copy">Leave a field blank to use the selected preset.</p>
       {(Object.keys(overrideSpecs) as OverrideKey[]).map(field =>
@@ -134,7 +134,7 @@ export function PrintOptions({ settings, change, disabled, editCustom, importCus
           }} />)}
       {custom > 0 && <button onClick={() => change({ ...settings, overrides: defaultPrintSettings.overrides })}>Reset custom values</button>}
     </section>}
-    {mode !== "Simple" && <section className="print-override-section">
+    {more && <section className="print-override-section">
       <h2>Core slicing controls</h2>
       {externalControls && <p className="prepare-copy">These controls require OrcaSlicer.</p>}
       {(Object.keys(coreChoices) as CoreChoicesField[]).map(field => <label className="print-field" key={field}>
@@ -145,7 +145,7 @@ export function PrintOptions({ settings, change, disabled, editCustom, importCus
           {Object.entries(coreChoices[field].choices).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </label>)}
-      {mode === "Expert" && (Object.keys(coreNumbers) as (keyof typeof coreNumbers)[]).map(field => {
+      {all && (Object.keys(coreNumbers) as (keyof typeof coreNumbers)[]).map(field => {
         const { label, min, max } = coreNumbers[field];
         return <label className="print-field" key={field}>{label}
           <input type="number" min={min} max={max} step={1} disabled={externalControls}
@@ -162,18 +162,28 @@ export function PrintOptions({ settings, change, disabled, editCustom, importCus
         change(rest);
       }}>Reset core controls</button>}
     </section>}
-    {mode !== "Simple" && settings.printer === "p1s" && objects.length > 0 &&
+    {more && settings.printer === "p1s" && objects.length > 0 &&
       <ObjectTuningPanel objects={objects} settings={settings.objectTuning} update={objectTuning => {
         const { objectTuning: previous, ...rest } = settings;
         change(objectTuning ? { ...rest, objectTuning } : rest);
       }} />}
-    {mode !== "Simple" && settings.printer !== "p1s" && Object.keys(settings.objectTuning ?? {}).length > 0 &&
+    {more && settings.printer !== "p1s" && Object.keys(settings.objectTuning ?? {}).length > 0 &&
       <button type="button" onClick={() => {
         const { objectTuning, ...rest } = settings;
         change(rest);
       }}>Clear P1S object overrides</button>}
-    {mode === "Simple" && coreCount > 0 && <p className="prepare-copy">{coreCount} advanced slicing controls active.</p>}
-    {mode === "Expert" && resolved && <details className="print-resolved">
+    {level === "intermediate" && coreCount > 0 && <p className="prepare-copy">{coreCount} advanced slicing controls active.</p>}
+    {!more && resolved && <details className="print-resolved">
+      <summary>Show details</summary>
+      <dl>
+        <div><dt>Layer height</dt><dd>{resolved.layer_height} mm</dd></div>
+        <div><dt>Outer walls</dt><dd>{resolved.wall_loops}</dd></div>
+        <div><dt>Filled inside</dt><dd>{resolved.sparse_infill_density}%</dd></div>
+        <div><dt>Outside speed</dt><dd>{resolved.outer_wall_speed} mm/s</dd></div>
+        <div><dt>Supports</dt><dd>{resolved.enable_support ? "Where needed" : "None"}</dd></div>
+      </dl>
+    </details>}
+    {all && resolved && <details className="print-resolved">
       <summary>Effective slicer settings</summary>
       <dl>{Object.entries({ ...resolved, ...coreOverrides(settings.core) }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl>
     </details>}
@@ -207,46 +217,23 @@ function ExpectedOutcomes({ settings }: { settings: PrintSettings }) {
   return <section className="print-expectations">
     <h3>What to expect</h3>
     <ul>{[surface, finish, strength, pace, material, supports].filter(Boolean).map(detail => <li key={detail}>{detail}</li>)}</ul>
-    <p>Time, filament and material cost estimates are available after slicing.</p>
+    <p>Time, filament and cost estimates are available after slicing.</p>
   </section>;
 }
 
-function MaterialCost({ grams }: { grams?: number }) {
-  const [price, setPrice] = useState("");
-  const [spool, setSpool] = useState("1000");
-  const [currency, setCurrency] = useState("");
-  const numericPrice = Number(price), mass = Number(spool);
-  const cost = grams !== undefined && Number.isFinite(numericPrice) && numericPrice >= 0 && price !== "" &&
-    Number.isFinite(mass) && mass > 0 ? numericPrice * grams / mass : NaN;
-  const currencies = Intl.supportedValuesOf("currency");
-  const total = Number.isFinite(cost) && currencies.includes(currency)
-    ? new Intl.NumberFormat(undefined, { style: "currency", currency }).format(cost) : "Unavailable";
-  if (grams === undefined) return <p className="print-cost">Estimated material cost · Unavailable</p>;
-  return <details className="print-cost">
-    <summary>Estimated material cost · {total}</summary>
-    <label>Spool price<input aria-label="Spool price" type="number" min="0" step="any" value={price}
-      onChange={event => setPrice(event.target.value)} /></label>
-    <label>Spool weight (g)<input aria-label="Spool weight" type="number" min="1" step="any" value={spool}
-      onChange={event => setSpool(event.target.value)} /></label>
-    <label>Currency<select value={currency} onChange={event => setCurrency(event.target.value)}>
-      <option value="">Select currency</option>
-      {currencies.map(code => <option key={code} value={code}>{code}</option>)}
-    </select></label>
-  </details>;
-}
-
 export function PrintReview({ engine, preparing, issue, summarizing, busy, hasObjects, job, displayModel, settings,
-  check, configure, usePlate, slice, sliceForBambu, cancel, save, handoff }: {
-  engine?: EngineStatus; preparing: boolean; issue?: string; summarizing: boolean; busy: boolean; hasObjects: boolean;
+  check, configure, usePlate, slice, sliceForBambu, cancel, save, handoff, projectId }: {
+  projectId: string; engine?: EngineStatus; preparing: boolean; issue?: string; summarizing: boolean; busy: boolean; hasObjects: boolean;
   job?: SliceSummary; displayModel: boolean; settings: PrintSettings; check: () => void; configure: (value: "engine" | "profiles") => void;
   usePlate: () => void; slice: () => void; sliceForBambu: () => void; cancel: () => void; save: () => void;
   handoff: (request: HandoffRequest, finish: (result: HandoffResult) => void) => void;
 }) {
+  const { more } = useLevel();
   const slicerName = isPrusaModel(settings.printer) ? "PrusaSlicer" : isBambuOfflineModel(settings.printer) ? "Bambu Studio" : "OrcaSlicer";
   return <div className="print-review">
     <div className="panel-kicker">Review</div>
-    <h2>{job ? job.partial ? "Partial toolpath" : "Preview ready" : "Before slicing"}</h2>
-    {!engine ? null : engine.ready ? <details className="engine-status">
+    <h2>{job ? job.partial ? "Partial toolpath" : "Preview ready" : more ? "Before slicing" : "Ready when you are"}</h2>
+    {!engine || (engine.ready && !more) ? null : engine.ready ? <details className="engine-status">
       <summary>Local slicer ready</summary>
       <p>{engine.message}</p>
     </details> : <div className={`engine-status ${engine.updating ? "" : "warning-text"}`}>
@@ -259,16 +246,16 @@ export function PrintReview({ engine, preparing, issue, summarizing, busy, hasOb
     <div className="print-review-status">
       {preparing ? <p role="status">Checking the model against this printer…</p> : issue
         ? <p className="warning-text">{issue}</p> : !job && <p><strong>Verified</strong> · The model fits the selected printer’s build space.</p>}
-      {issue && displayModel && hasObjects && <button disabled={busy} onClick={usePlate}>Review in Prepare</button>}
+      {issue && displayModel && hasObjects && <button disabled={busy} onClick={usePlate}>Review in Arrange</button>}
     </div>
     {!job && settings.printer && <ExpectedOutcomes settings={settings} />}
     {job && <>
       {job.plateTitle && <p className="prepare-detail">{job.plateTitle}</p>}
-      <dl className="print-estimates"><div><dt>Estimated time</dt><dd>{job.seconds === undefined ? "Unavailable" : timeText(job.seconds)}</dd></div>
-        <div><dt>Estimated filament</dt><dd>{job.grams === undefined ? "Unavailable" : `${quantity.format(job.grams)} g`}</dd></div>
-        <div><dt>Estimated length</dt><dd>{job.filamentMm === undefined ? "Unavailable" : `${quantity.format(job.filamentMm / 1000)} m`}</dd></div>
-        <div><dt>Layers</dt><dd>{job.layers}</dd></div></dl>
-      <MaterialCost grams={job.grams} />
+      <dl className="print-estimates"><div><dt>{more ? "Estimated time" : "How long it takes"}</dt><dd>{job.seconds === undefined ? "Unavailable" : timeText(job.seconds)}</dd></div>
+        <div><dt>{more ? "Estimated filament" : "Filament it uses"}</dt><dd>{job.grams === undefined ? "Unavailable" : `${quantity.format(job.grams)} g`}</dd></div>
+        {more && <><div><dt>Estimated length</dt><dd>{job.filamentMm === undefined ? "Unavailable" : `${quantity.format(job.filamentMm / 1000)} m`}</dd></div>
+        <div><dt>Layers</dt><dd>{job.layers}</dd></div></>}</dl>
+      <CostEstimate usage={{ grams: job.grams, seconds: job.seconds }} projectId={projectId} />
       {job.partial && <p className="warning-text" role="status">Some moves cannot be shown. Open G-code details to see why. Export is unavailable for this preview.</p>}
       {job.warnings.map(warning => <p key={warning} className="prepare-copy warning-text">{warning}</p>)}
       <p className="prepare-copy">{job.printerPreset} · {(job.filamentNames ?? [job.materialPreset]).map(name => name.split(" @")[0]).join(", ")}.</p>
@@ -276,11 +263,11 @@ export function PrintReview({ engine, preparing, issue, summarizing, busy, hasOb
         <li key={tool}>{job.printer === "mk4smmu3" ? "Slot" : "Tool"} {tool + 1} · {job.filamentNames?.[tool]?.split(" @")[0]}</li>)}</ul>}
       {job.nozzleRoutes && <ul className="prepare-detail">{job.nozzleRoutes.map((nozzle, index) =>
         <li key={nozzle}>PrintTool {nozzle + 1} · {job.filamentNames?.[index]?.split(" @")[0]}</li>)}</ul>}
-      <button className="primary print-cta" disabled={busy || job.partial} onClick={save}>Export G-code <span aria-hidden="true">↗</span></button>
-      <p className="prepare-detail">Offline G-code file. Check the selected printer before use.</p>
-      <button disabled={busy} onClick={slice}>Slice again</button>
+      <button className="primary print-cta" disabled={busy || job.partial} onClick={save}>{more ? "Export G-code" : "Save print file"} <span aria-hidden="true">↗</span></button>
+      <p className="prepare-detail">{more ? "Offline G-code file. Check the selected printer before use." : "Copy this file to your printer’s memory card or USB stick. It only suits the printer you chose."}</p>
+      {more && <button disabled={busy} onClick={slice}>Slice again</button>}
       {isLocalBambuModel(job.printer) && !job.partial && !job.connectedPackage &&
-        <button className="print-cta" disabled={busy} onClick={sliceForBambu}>Prepare connected print package</button>}
+        <button className="print-cta" disabled={busy} onClick={sliceForBambu}>{more ? "Prepare connected print package" : "Get ready to print over Wi-Fi"}</button>}
       {job.printer === "p1s" && !job.partial && job.connectedPackage &&
         job.materials.length === 1 && job.materials[0].tool === 0 &&
         <BambuHandoff key={job.id} job={job} busy={busy} handoff={handoff} />}
@@ -288,10 +275,10 @@ export function PrintReview({ engine, preparing, issue, summarizing, busy, hasOb
     </>}
     {!job && !summarizing && isLocalBambuModel(settings.printer) &&
       <button className="print-cta" disabled={busy || !engine?.ready || preparing || !!issue} onClick={sliceForBambu}>
-        Prepare connected print package
+        {more ? "Prepare connected print package" : "Get ready to print over Wi-Fi"}
       </button>}
     {!job && (summarizing
-      ? <button className="print-cta" onClick={cancel}>Cancel slicing</button>
-      : <button className="primary print-cta" disabled={busy || !engine?.ready || preparing || !!issue} onClick={slice}>Generate layer preview <span aria-hidden="true">→</span></button>)}
+      ? <button className="print-cta" onClick={cancel}>{more ? "Cancel slicing" : "Stop"}</button>
+      : <button className="primary print-cta" disabled={busy || !engine?.ready || preparing || !!issue} onClick={slice}>{more ? "Generate layer preview" : "Prepare my print"} <span aria-hidden="true">→</span></button>)}
   </div>;
 }

@@ -14,6 +14,7 @@ import { DesignAlignment } from "./design-alignment";
 import { DesignPattern } from "./design-pattern";
 import type { MirrorAxis, PatternAxis } from "../create/pattern";
 import { NumericField } from "./numeric-field";
+import { From, useLevel } from "./level";
 
 const axes = ["X", "Y", "Z"] as const;
 const colorSwatches = [
@@ -31,6 +32,7 @@ type Actions = {
 export function DesignInspector({ object, update, defaultColor, setGroupColorMode, actions, changeRole, editSketch, editPart, addLid, addNut, editRevolve, editSweep, editLoft, editEdges, editDabbleRecipe, updateFinish }: {
   object: ObjectNode; update: (object: ObjectNode) => void; defaultColor: string; setGroupColorMode?: (useMembers: boolean) => void; actions?: Actions; changeRole?: (hole: boolean) => void; editSketch?: () => void; editPart?: () => void; addLid?: () => void; addNut?: () => void; editRevolve?: () => void; editSweep?: () => void; editLoft?: () => void; editEdges?: () => void; editDabbleRecipe?: () => void; updateFinish?: (finish: SolidFinish) => void;
 }) {
+  const { more } = useLevel();
   const [name, setName] = useState(object.name);
   const color = object.color ?? defaultColor;
   const opacity = object.opacityPercent ?? 100;
@@ -100,7 +102,7 @@ export function DesignInspector({ object, update, defaultColor, setGroupColorMod
       {finish.style === "round" && <NumericField label="Treatment steps" min={1} max={maxFinishSteps} integer value={finish.steps}
         onCommit={steps => updateFinish({ ...finish, steps })} />}
     </fieldset>}
-    {editEdges && <button type="button" onClick={editEdges}>Edge treatment</button>}
+    {editEdges && <button type="button" className="edge-button" onClick={editEdges}>{more ? "Edge treatment" : "Round the edges"}</button>}
     {editLoft && <button type="button" onClick={editLoft}>Edit loft</button>}
     {editSweep && <button type="button" onClick={editSweep}>Edit sweep</button>}
     {editRevolve && <button type="button" onClick={editRevolve}>Edit revolved profile</button>}
@@ -108,7 +110,7 @@ export function DesignInspector({ object, update, defaultColor, setGroupColorMod
     {addLid && <button type="button" onClick={addLid}>Add matching lid</button>}
     {addNut && <button type="button" onClick={addNut}>Add matching nut</button>}
     {editSketch && <button type="button" onClick={editSketch}>Edit sketch and extrusion</button>}
-    {changeRole && <label className="print-field">Shape role
+    {changeRole && <label className="print-field">{more ? "Shape role" : "Use this shape as"}
       <select value={object.role ?? "solid"} onChange={event => changeRole(event.target.value === "hole")}>
         <option value="solid">Solid</option><option value="hole">Hole</option>
       </select>
@@ -126,19 +128,20 @@ export function DesignInspector({ object, update, defaultColor, setGroupColorMod
         {colorSwatches.map(([name, hex]) => <button key={hex} type="button" aria-label={name} title={name}
           aria-pressed={hex === color.toLowerCase()} style={{ backgroundColor: hex }} onClick={() => setColor(hex)} />)}
       </div>
-      <label className="text-field">{object.colorMode === "members" ? "Cut face color (hex)" : "Object color (hex)"}
+      <From level="intermediate"><label className="text-field">{object.colorMode === "members" ? "Cut face color (hex)" : "Object color (hex)"}
         <input value={colorEntry} maxLength={7} spellCheck={false} onChange={event => setColorEntry(event.currentTarget.value)}
           onBlur={commitColor} onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} />
       </label>
+      </From>
       {object.color && <button type="button" onClick={() => setColor()}>Reset color</button>}
-      {actions && <div className="design-opacity">
+      {more && actions && <div className="design-opacity">
         <button type="button" title="Toggle transparency (T)" aria-pressed={opacity < 100}
           onClick={() => update(setDesignOpacity(object, opacity === 100 ? transparentDesignOpacity : 100))}>Transparent</button>
         <NumericField label="Opacity (%)" value={opacity} min={minimumDesignOpacity} max={100} integer
           onCommit={value => update(setDesignOpacity(object, value))} />
       </div>}
     </fieldset>}
-    <p className="design-entry-hint">Enter exact values or expressions such as <code>1/4 in</code> and <code>20 + 5</code>.</p>
+    {more && <p className="design-entry-hint">Enter exact values or expressions such as <code>1/4 in</code> and <code>20 + 5</code>.</p>}
     <fieldset><legend>Size <small>mm</small></legend><div className="inputs">
       {axesForDimensions.map((axis, index) => <NumericField key={axis} label={axis} quantity="length"
         value={sourceDimensions[index] * transform.scale[index]} {...dimensionRange(object, index, proportional)}
@@ -187,7 +190,7 @@ export function DesignInspector({ object, update, defaultColor, setGroupColorMod
         value={transform.translationMm[index]} min={-maxTranslationMm} max={maxTranslationMm}
         onCommit={value => setPosition(index, value)} />)}
     </div></fieldset>
-    <details className="print-resolved design-offset">
+    {more && <details className="print-resolved design-offset">
       <summary>Move by an exact distance</summary>
       <div className="inputs">{axes.map((axis, index) => <NumericField key={axis} label={`Offset ${axis}`} quantity="length"
         value={offset[index]} min={-maxTranslationMm - transform.translationMm[index]}
@@ -201,20 +204,20 @@ export function DesignInspector({ object, update, defaultColor, setGroupColorMod
           update(moveObjectBy(object, offset));
           setOffset([0, 0, 0]);
         }}>Apply offset</button>
-    </details>
+    </details>}
     <fieldset><legend>Rotation <small>degrees</small></legend><div className="inputs">
       {axes.map((axis, index) => <NumericField key={axis} label={`Rotation ${axis}`} quantity="angle"
         value={rotation[index]} min={-360} max={360} onCommit={value => setRotation(index, value)} />)}
     </div></fieldset>
     {actions && <>
-    {actions.references.length > 0 && <DesignAlignment objects={actions.references} align={actions.align} />}
-    <DesignPattern availableCopies={actions.availableCopies} mirror={actions.mirror} pattern={actions.pattern} />
+    {more && actions.references.length > 0 && <DesignAlignment objects={actions.references} align={actions.align} />}
+    {more && <DesignPattern availableCopies={actions.availableCopies} mirror={actions.mirror} pattern={actions.pattern} />}
     <div className="design-actions">
       <button type="button" onClick={() => actions.place("center")}>Center on plate</button>
       <button type="button" onClick={() => actions.place("drop")}>Drop onto plate</button>
       <button type="button" disabled={actions.availableCopies < 1} onClick={actions.duplicate}>Duplicate object</button>
-      <button type="button" title="Cmd or Ctrl + Shift + D" disabled={actions.availableCopies < 1}
-        onClick={actions.duplicateInPlace}>Duplicate in place</button>
+      {more && <button type="button" title="Cmd or Ctrl + Shift + D" disabled={actions.availableCopies < 1}
+        onClick={actions.duplicateInPlace}>Duplicate in place</button>}
       {actions.repeatDuplicate && <button type="button" title="Cmd or Ctrl + D" disabled={actions.availableCopies < 1}
         onClick={actions.repeatDuplicate}>Repeat duplicate</button>}
     </div>

@@ -40,7 +40,7 @@ export function exportThreeMf(objects: ObjectNode[], meshes: Record<string, Mesh
     const { points: verticesMm, faces: triangles, report } = topology(points);
     if (!triangles.length || report.boundaryEdges || report.nonManifoldEdges || report.windingConflicts ||
         report.degenerateFaces || report.duplicateFaces) {
-      throw new Error(object.name + " needs a closed, consistently oriented surface for 3MF. Check it in Prepare.");
+      throw new Error(object.name + " needs a closed, consistently oriented surface for 3MF. Check it in Print Studio.");
     }
     const vertices: string[] = [];
     for (let i = 0; i < verticesMm.length; i += 3) {

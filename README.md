@@ -1,6 +1,14 @@
 # 3D Studio
 
-**Design, inspect, prepare, slice and preview prints in one desktop app.** 3D Studio brings the entire workflow into one editable project. Move from **Design** to **Prepare** and **Print Setup** without switching apps or exporting a model just to load it into a separate slicer.
+**Design, slice and print in one desktop app.** 3D Studio keeps the entire workflow in one editable project, across three studios:
+
+- **Design Studio**: build a model from shapes, sketches and imported files.
+- **AI Studio**: start from a ready-made design and adjust its sizes, or describe a part in your own words, with a photo or sketch if you like. The AI suggests a draft made of ordinary editable shapes, and nothing joins your project until you accept it.
+- **Print Studio**: arrange, check, slice, preview and see what the print costs to make.
+
+Choose **Beginner**, **Intermediate** or **Advanced** at the top of the window. The level changes how much is shown, never your project. Unsaved work is copied automatically and offered back after a crash.
+
+Everything works offline except the AI. It is optional and uses your own key for Google Gemini, OpenRouter, OpenAI, Anthropic or a compatible service, including one running on your computer. Your description, any photo you add and, when you ask for changes, the selected design go to that service.
 
 [Download the cross-platform prerelease](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1) · [Download the Windows P1S fix](https://github.com/appajid/3d-studio/releases/tag/v0.7.7-rc1-windows-fix) · [Install and test guide](https://github.com/appajid/3d-studio/releases/download/v0.7.7-rc1/INSTALL-AND-TEST.md) · [User guide](docs/user-guide.md) · [Report an issue](https://github.com/appajid/3d-studio/issues/new)
 
@@ -21,7 +29,7 @@ Check dimensions, section views, volume and material-based mass estimates. The g
 
 ![Solid inspection showing a cutaway, the center of mass and the measured volume](docs/screenshots/solid-inspection.png)
 
-## Prepare, slice and preview locally
+## Print Studio: prepare, slice and preview locally
 
 - Fit, orient and arrange models on the build plate. Inspect mesh problems, preview repairs and check overhangs before slicing.
 - Choose printer and material profiles, then set layer detail, walls, infill and supports. Keep multiple build plates and their settings in one project.

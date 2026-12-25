@@ -82,7 +82,7 @@ function summarizeFailure(log: string, code: number | null) {
     }
   }
   if (code === null) return "OrcaSlicer stopped unexpectedly during slicing.";
-  return `OrcaSlicer could not slice this plate (exit ${code}). Review its surface and placement in Prepare.`;
+  return `OrcaSlicer could not slice this plate (exit ${code}). Review its surface and placement in Print Studio.`;
 }
 
 function verifyEffective(data: Record<string, unknown>, settings: SliceRequest["settings"], filamentNames: string[]) {
@@ -256,7 +256,7 @@ export class Slicer {
         return candidate;
       } catch { /* Check for a complete, verified preset folder beside this release. */ }
     }
-    throw new Error(`Choose the ${presetFolder} folder staged for this release. See the README.`);
+    throw new Error(`One thing is missing: the printer settings folder named ${presetFolder}. Choose the copy that came with 3D Studio.`);
   }
   private async verifyBinary(binary: string, signal = new AbortController().signal, timeoutMs = 12_000) {
     const probe = await runOrcaProcess(binary, ["--help"], this.paths.workspace, signal, timeoutMs);
@@ -273,7 +273,7 @@ export class Slicer {
     }
     if (isBambuOfflineModel(printer)) {
       if (process.platform !== "darwin" || process.arch !== "arm64") {
-        return { ready: false, message: "P3C and H3C offline slicing is qualified on Apple Silicon Macs." };
+        return { ready: false, message: "This printer can only be prepared on an Apple Silicon Mac for now. Choose another printer, or open this project on one." };
       }
       try {
         const binary = await verifyBambuApp((await this.preferences()).bambuApp ?? defaultBambuApp, this.paths.workspace);
@@ -383,7 +383,7 @@ export class Slicer {
     const vendor = isBambuOfflineModel(request.settings.printer);
     const aceOffline = request.settings.printer === "kobra3";
     if (vendor && (process.platform !== "darwin" || process.arch !== "arm64")) {
-      throw new Error("P3C and H3C offline slicing is qualified on Apple Silicon Macs.");
+      throw new Error("This printer can only be prepared on an Apple Silicon Mac for now. Choose another printer, or open this project on one.");
     }
     const multicolor = request.objectColors !== undefined;
     if (multicolor && "singleMaterialPrimary" in printers[request.settings.printer]) {
@@ -550,7 +550,7 @@ export class Slicer {
         throw new Error("The ACE Pro prime tower needs more space. Move objects away from the tower near X 170, Y 130 and slice again.");
       }
       if (run.code !== 0) throw new Error(vendor
-        ? `Bambu Studio could not slice this plate (exit ${run.code ?? "unknown"}). Review its surface and placement in Prepare.`
+        ? `Bambu Studio could not slice this plate (exit ${run.code ?? "unknown"}). Review its surface and placement in Print Studio.`
         : summarizeFailure(run.log, run.code));
       const path = join(stage, "sliced", "plate_1.gcode");
       const [bytes, statsText, settingsText, second] = await Promise.all([

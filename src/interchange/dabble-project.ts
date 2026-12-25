@@ -264,7 +264,7 @@ export async function importDabbleProject(bytes: Uint8Array, fileName: string) {
       }
       const operation = bundle ? "bundle" : node.mode === "intersect" ? "intersection" : undefined;
       const result = await buildSolidGroup(members, meshes, operation, finish);
-      if (result.boundaryContact) warnings.add("Some bundle bodies touch only at an edge. Prepare may flag the shared edge.");
+      if (result.boundaryContact) warnings.add("Some bundle bodies touch only at an edge. Print Studio may flag the shared edge.");
       const source = store({ path: `assets/${randomUUID()}.stl`, name: `${name}.stl`.slice(0, 256), bytes: result.bytes }, result.mesh);
       return [{ ...common, source, transform: { translationMm: result.centerMm, rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
         group: { centerMm: result.centerMm, members, ...(operation ? { operation } : {}),

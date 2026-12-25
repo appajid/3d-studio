@@ -236,7 +236,7 @@ export async function cutMeshShell(object: ObjectNode, mesh: MeshData | undefine
     : undefined;
   const sourceFaces: number[] = [];
   const data = topology(source.positions, sourceFaces);
-  if (!closed(data)) throw new Error("Shell editing requires closed solids. Inspect the mesh in Prepare first.");
+  if (!closed(data)) throw new Error("Shell editing requires closed solids. Inspect the mesh in Print Studio first.");
   if (data.groups.length > 16) throw new Error("Shell editing supports up to 16 disconnected bodies in one mesh.");
   const openings = typeof face === "number" ? [face] : face;
   const surface = validIndividualShellOpenings(openings) || validProfileShellOpenings(openings) ||
@@ -608,7 +608,7 @@ export async function cutMeshPattern(object: ObjectNode, mesh: MeshData | undefi
   if (sourceMesh.positions.length / 9 > 100_000) throw new Error("Simplify the source to 100,000 triangles or fewer first.");
   const cuts = patternCuts(settings, sourceMesh.dimensionsMm);
   const topologyData = topology(sourceMesh.positions);
-  if (!closed(topologyData)) throw new Error("Pattern editing requires a closed solid. Inspect it in Prepare first.");
+  if (!closed(topologyData)) throw new Error("Pattern editing requires a closed solid. Inspect it in Print Studio first.");
 
   const api = await kernel();
   const resources: Solid[] = [];
@@ -653,7 +653,7 @@ export async function simplifySolidMesh(object: ObjectNode, mesh: MeshData, tole
     throw new Error("Enter a simplification tolerance from 0.001 to 1 mm.");
   }
   const data = topology(mesh.positions);
-  if (!closed(data)) throw new Error("Simplification requires a closed mesh of up to 350,000 triangles. Check it in Prepare.");
+  if (!closed(data)) throw new Error("Simplification requires a closed mesh of up to 350,000 triangles. Check it in Print Studio.");
   const scale = object.transform.scale;
   if (scale.some(value => !Number.isFinite(value) || value <= 0)) throw new Error("Set a valid object scale first.");
   const kernelInstance = await kernel();
@@ -861,7 +861,7 @@ export async function sculptSolidStroke(object: ObjectNode, mesh: MeshData | und
   const source = trianglePositions(local, mesh);
   if (source.length / 9 > sculptTriangleLimit) throw new Error("Sculpting supports up to 100,000 triangles. Simplify the mesh first.");
   let data = topology(source);
-  if (!closed(data)) throw new Error("Sculpting requires a closed solid. Check the mesh in Prepare.");
+  if (!closed(data)) throw new Error("Sculpting requires a closed solid. Check the mesh in Print Studio.");
   const api = await kernel();
   const original = toSolid(api, data);
   try {
@@ -916,7 +916,7 @@ function operandTopology(object: ObjectNode, mesh?: MeshData) {
     throw new Error("Move or scale the objects within the supported model size first.");
   }
   const data = topology(triangles);
-  if (!closed(data)) throw new Error(`${object.name} must be a closed solid. Inspect it in Prepare first.`);
+  if (!closed(data)) throw new Error(`${object.name} must be a closed solid. Inspect it in Print Studio first.`);
   return data;
 }
 
@@ -1082,7 +1082,20 @@ export async function buildSolidGroup(objects: ObjectNode[], meshes: Record<stri
   const resources: { delete(): void }[] = [...operands];
   const track = <T extends { delete(): void }>(value: T) => { resources.push(value); return value; };
   const encode = async (result: Solid, allowBoundaryContact = false) => {
-    if (!finish) return encodeSolid(result, objects[0], groupFaces);
+    if (!finish) {
+      try {
+        return await encodeSolid(result, objects[0], groupFaces);
+      } catch (error) {
+        if (!(error instanceof SolidMeshPrecisionError)) throw error;
+        // Faces that almost line up leave slivers that collapse in the Float32 STL. Merge them, then check again.
+        try {
+          return await encodeSolid(result, objects[0], groupFaces, false, true);
+        } catch (retryError) {
+          if (!(retryError instanceof SolidMeshPrecisionError)) throw retryError;
+          return encodeSolid(track(result.setTolerance(0.01)), objects[0], groupFaces, false, true);
+        }
+      }
+    }
     const rim = finish.outsideMm > 0.01 && (finish.edges === "top" || finish.edges === "bottom");
     let treated = finishSolid(kernelInstance, result, finish, track);
     try {

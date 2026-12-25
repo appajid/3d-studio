@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { defaultEdgeTreatment, edgeAxes, edgeChoices, edgeSection, edgeTreatmentIssue, minEdgeSize,
   treatedSection, type EdgePrimitive, type EdgeTreatment } from "../create/edge-treatment";
 import type { Point2 } from "../create/sketch";
+import { useLevel } from "./level";
 import { NumericField } from "./numeric-field";
 
 function EdgeSectionPreview({ source, treatment, valid }: { source: EdgePrimitive; treatment: EdgeTreatment; valid: boolean }) {
@@ -47,8 +48,10 @@ export function EdgeTreatmentEditor({ source, scaled, apply, close }: {
   source: EdgePrimitive; scaled: boolean;
   apply: (source: EdgePrimitive) => void; close: () => void;
 }) {
+  const { more } = useLevel();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [treatment, setTreatment] = useState(source.edgeTreatment ?? defaultEdgeTreatment(source));
+  const [treatment, setTreatment] = useState<EdgeTreatment>(source.edgeTreatment ??
+    { ...defaultEdgeTreatment(source), ...(more ? {} : { mode: "fillet" as const }) });
   const [bore, setBore] = useState(source.parameters.borePercent ?? 60);
   const [fieldIssue, setFieldIssue] = useState(false);
   const withBore: EdgePrimitive = source.primitive === "tube"
@@ -65,42 +68,42 @@ export function EdgeTreatmentEditor({ source, scaled, apply, close }: {
   }
   return <dialog ref={dialog} className="sketch-dialog" aria-labelledby="treatment-heading"
     onCancel={event => { event.preventDefault(); close(); }} onKeyDown={event => event.stopPropagation()}>
-    <header><h2 id="treatment-heading">Edge treatment</h2></header>
+    <header><h2 id="treatment-heading">{more ? "Edge treatment" : "Round the edges"}</h2></header>
     <div className="sketch-editor">
       <div className="sketch-preview"><EdgeSectionPreview source={withBore} treatment={treatment} valid={!issue} />
-        <p>{source.primitive === "box" ? "View along the chosen edge direction to select the corners."
+        <p>{source.primitive === "box" ? !more ? "This is the box seen end-on. The numbers match the corners in the list." : "View along the chosen edge direction to select the corners."
           : "The side profile shows the top and bottom rims. Inner rims face the bore."}</p>
         {scaled && <p>Dimensions in this editor apply before the object's current scaling.</p>}
       </div>
       <div className="sketch-controls">
-        <label className="print-field">Treatment<select value={treatment.mode}
+        <label className="print-field">{more ? "Treatment" : "Style"}<select value={treatment.mode}
           onChange={event => change({ mode: event.currentTarget.value as EdgeTreatment["mode"] })}>
-          <option value="chamfer">Chamfer</option><option value="fillet">Fillet</option>
+          <option value="chamfer">{more ? "Chamfer" : "Slanted"}</option><option value="fillet">{more ? "Fillet" : "Rounded"}</option>
         </select></label>
-        {source.primitive === "box" && <label className="print-field">Edge direction<select value={treatment.axis}
+        {source.primitive === "box" && <label className="print-field">{more ? "Edge direction" : "Which edges?"}<select value={treatment.axis}
           onChange={event => change({ axis: Number(event.currentTarget.value) as 0 | 1 | 2 })}>
-          {edgeAxes.map((axis, i) => <option key={axis} value={i}>Parallel to {axis}</option>)}
+          {edgeAxes.map((axis, i) => <option key={axis} value={i}>{more ? `Parallel to ${axis}` : ["Left to right", "Front to back", "Upright"][i]}</option>)}
         </select></label>}
-        <NumericField label={treatment.mode === "fillet" ? "Fillet radius" : "Chamfer setback"} quantity="length"
+        <NumericField label={!more ? "How much (mm)" : treatment.mode === "fillet" ? "Fillet radius" : "Chamfer setback"} quantity="length"
           min={minEdgeSize} max={1000} value={treatment.sizeMm} onCommit={sizeMm => change({ sizeMm })} />
         {source.primitive === "tube" && <NumericField label="Opening width (%)" integer min={10} max={90} value={bore}
           onCommit={value => { setFieldIssue(false); setBore(value); }} />}
-        <fieldset><legend>Edges</legend>
+        <fieldset><legend>{more ? "Edges" : "Corners to change"}</legend>
           {edgeChoices(source.primitive, treatment.axis).map(({ id, label }) =>
             <label className="design-proportions" key={id}><input type="checkbox" checked={treatment.edges.includes(id)}
               onChange={event => change({ edges: event.currentTarget.checked ? [...treatment.edges, id].sort((a, b) => a - b)
-                : treatment.edges.filter(edge => edge !== id) })} /> {id + 1}. {label}</label>)}
+                : treatment.edges.filter(edge => edge !== id) })} /> {!more && source.primitive === "box" ? `Corner ${id + 1}` : `${id + 1}. ${label}`}</label>)}
         </fieldset>
       </div>
     </div>
     {(issue || fieldIssue) && <p className="sketch-issue" role="status">{issue ?? "Correct the highlighted values first."}</p>}
     <div className="dialog-buttons">
-      {source.edgeTreatment && <button type="button" onClick={remove}>Remove treatment</button>}
+      {source.edgeTreatment && <button type="button" onClick={remove}>{more ? "Remove treatment" : "Make it sharp again"}</button>}
       <button type="button" onClick={close}>Cancel</button>
       <button type="button" className="primary" disabled={Boolean(issue)} onClick={() => {
         if (dialog.current?.querySelector('[aria-invalid="true"]')) setFieldIssue(true);
         else apply({ ...withBore, edgeTreatment: treatment });
-      }}>Apply edge treatment</button>
+      }}>{more ? "Apply edge treatment" : "Apply"}</button>
     </div>
   </dialog>;
 }

@@ -37,7 +37,7 @@ try {
     await readFile("node_modules/three/examples/fonts/LICENSE", "utf8"));
   await writeFile(join(staging, "THIRD_PARTY_NOTICES.txt"), notices.join("\n\n"));
   await writeFile(join(staging, "package.json"), JSON.stringify({
-    name: project.name, productName: project.productName, description: "Offline 3D design workspace",
+    name: project.name, productName: project.productName, description: "Design, AI help and 3D printing in one app",
     version: project.version, main: project.main, license: project.license,
   }));
   const output = resolve(process.env.STUDIO_RELEASE_DIR ?? "release");

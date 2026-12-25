@@ -1,0 +1,193 @@
+import { build } from "esbuild";
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const source = ["./src/ai/plan.ts", "./src/ai/examples.ts", "./src/ai/prompt.ts", "./src/ai/providers.ts", "./src/desktop/ai-service.ts",
+  "./src/desktop/recovery.ts", "./src/print/cost.ts", "./src/geometry/solid.ts", "./src/geometry/topology.ts"]
+  .map(path => `export * from ${JSON.stringify(path)};`).join("\n");
+const folder = await mkdtemp(join(process.cwd(), ".studio-test-"));
+const outfile = join(folder, "api.mjs");
+let api;
+try {
+  await build({ stdin: { contents: source, resolveDir: process.cwd() }, bundle: true, platform: "node", format: "esm", target: "node22",
+    loader: { ".wasm": "binary" }, outfile,
+    banner: { js: `import { createRequire } from "node:module"; const require = createRequire(${JSON.stringify(import.meta.url)});` } });
+  api = await import(`file://${outfile.replaceAll("\\", "/")}`);
+} finally { await rm(folder, { recursive: true, force: true }); }
+const plate = [220, 220, 220];
+const temporary = async t => {
+  const path = await mkdtemp(join(tmpdir(), "studio-"));
+  t.after(() => rm(path, { recursive: true, force: true }));
+  return path;
+};
+const box = { name: "Block", shape: "box", size: ["w", 20, 10], at: [0, 0, 5] };
+const planOf = (change = {}) => ({ title: "Block", summary: "", sizes: [{ id: "w", label: "Width", value: 30, min: 10, max: 50 }], parts: [box], ...change });
+
+test("AI formulas do arithmetic only", () => {
+  assert.equal(api.evaluate("-(w + 2) * 3 / 2", { w: 4 }), -9);
+  assert.equal(api.evaluate("max(w, 2) - min(1, 5)", { w: 4 }), 3);
+  for (const formula of ["w.constructor", "constructor", "process.exit()", "w = 3", "`x`", "1 / 0", "(1", "1 2", "a[0]", "__proto__"])
+    assert.throws(() => api.evaluate(formula, { w: 4 }), api.AiPlanError, formula);
+});
+
+test("AI plans are checked before anything is built", () => {
+  assert.equal(api.readAiPlan(planOf()).parts.length, 1);
+  assert.deepEqual(api.parseAiReply('Sure!\n```json\n{"refusal":"I can only design parts."}\n```'), { refusal: "I can only design parts." });
+  assert.throws(() => api.parseAiReply("I cannot do that"), api.AiPlanError);
+  for (const bad of [{ parts: [] }, { parts: [{ ...box, shape: "gear" }] }, { parts: [{ ...box, size: [0, 20, 10] }] },
+    { parts: [{ ...box, size: ["missing", 20, 10] }] }, { parts: Array(api.maxAiParts + 1).fill(box) }])
+    assert.throws(() => api.readAiPlan(planOf(bad)), api.AiPlanError, JSON.stringify(bad).slice(0, 80));
+});
+
+test("an AI design becomes ordinary editable shapes and can be described again", () => {
+  const [object] = api.planObjects(api.readAiPlan(planOf()), randomUUID(), plate, randomUUID);
+  assert.deepEqual(object.transform.translationMm, [110, 110, 5]);
+  assert.equal(object.source.parameters.widthMm, 30);
+  const again = api.planFromObject(object, plate);
+  assert.deepEqual(again.parts[0].size, [30, 20, 10]);
+  assert.deepEqual(again.parts[0].at, [0, 0, 5]);
+  assert.equal(api.planFromObject({ ...object, locked: true }, plate), undefined);
+});
+
+test("ready-made designs join into one closed solid across their size ranges", async () => {
+  for (const { name, plan } of api.aiExamples) {
+    for (const pick of [size => size.value, size => size.min, size => size.max]) {
+      const sized = api.readAiPlan({ ...plan, sizes: plan.sizes.map(size => ({ ...size, value: pick(size) })) });
+      let built;
+      for (const nudge of api.planNudgesMm) {
+        try { built = await api.buildSolidGroup(api.planObjects(sized, "plate", plate, randomUUID, nudge), {}); break; }
+        catch (error) { if (nudge === api.planNudgesMm.at(-1)) throw new Error(`${name}: ${error.message}`); }
+      }
+      assert.equal(api.topology(built.mesh.positions).report.shells, 1, name);
+    }
+  }
+});
+
+test("AI services are asked in their own format and the key travels only in a header", async () => {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push({ url, init });
+    return Response.json(url.includes("googleapis") ? { candidates: [{ content: { parts: [{ text: "thinking", thought: true }, { text: "gemini" }] } }] }
+      : url.includes("anthropic") ? { content: [{ type: "text", text: "anthropic" }] } : { choices: [{ message: { content: "chat" } }] });
+  };
+  const image = { type: "image/png", data: "AAAA" };
+  for (const [provider, expected, model] of [["gemini", "gemini", "gemini-x"], ["openrouter", "chat", "openrouter/free"],
+    ["openai", "chat", "gpt-x"], ["anthropic", "anthropic", "claude-x"]])
+    assert.equal(await api.askAi({ provider, key: "SECRET" }, model, "rules", "make a box", image, fetcher, AbortSignal.timeout(1000)), expected);
+  for (const { url, init } of calls) {
+    assert.match(url, /^https:/);
+    assert.ok(!url.includes("SECRET") && !init.body.includes("SECRET"));
+    assert.ok(JSON.stringify([...new Headers(init.headers)]).includes("SECRET"));
+    assert.ok(init.body.includes("AAAA"));
+  }
+  assert.throws(() => api.aiAddress("http://example.com/v1"));
+  assert.ok(api.aiAddress("http://localhost:11434/v1"));
+});
+
+const modelsReply = async () => Response.json({ data: [{ id: "one" }, { id: "two" }] });
+const custom = { provider: "custom", key: "SECRET-KEY", address: "http://localhost:1/v1" };
+
+test("saved AI keys are sealed, never returned, and forgotten on request", async t => {
+  const path = join(await temporary(t), "ai.json");
+  const secrets = { available: async () => true, seal: async text => Buffer.from([...text].reverse().join("")), open: async data => [...data.toString()].reverse().join("") };
+  const service = new api.AiService(path, secrets, modelsReply);
+  const settings = await service.connect(custom);
+  assert.ok(!JSON.stringify(settings).includes("SECRET-KEY"));
+  assert.ok(!(await readFile(path, "utf8")).includes("SECRET-KEY"));
+  let used;
+  const restarted = new api.AiService(path, secrets, async (_url, init) => {
+    used = new Headers(init.headers).get("authorization");
+    return Response.json({ choices: [{ message: { content: "{}" } }] });
+  });
+  await restarted.ask({ id: "1", instructions: "", text: "hi" });
+  assert.equal(used, "Bearer SECRET-KEY");
+  assert.deepEqual((await restarted.forget("custom")).connections, []);
+  assert.ok(!(await readFile(path, "utf8")).includes("sealed"));
+});
+
+test("without a password store the AI key lasts only until the app closes", async t => {
+  const path = join(await temporary(t), "ai.json");
+  const secrets = { available: async () => false, seal: async () => assert.fail("must not be written"), open: async () => assert.fail() };
+  const service = new api.AiService(path, secrets, modelsReply);
+  assert.equal((await service.connect(custom)).connections[0].remembered, false);
+  assert.ok(!(await readFile(path, "utf8")).includes("sealed"));
+});
+
+const codec = { encode: async project => ({ bytes: new TextEncoder().encode(JSON.stringify(project)), hash: "h" }),
+  decode: async bytes => ({ project: JSON.parse(new TextDecoder().decode(bytes)), hash: "h" }) };
+
+test("recovery offers the last copy after a crash and removes it once work is safe", async t => {
+  const path = await temporary(t);
+  const first = new api.RecoveryStore(path, codec);
+  assert.equal(await first.pending(), null);
+  assert.equal(await first.save({ title: "Vase" }, "vase.3dstudio"), true);
+  const next = new api.RecoveryStore(path, codec);
+  assert.equal(await next.save({ title: "Other" }), false, "an unanswered copy is never replaced");
+  assert.equal((await next.pending()).title, "Vase");
+  assert.deepEqual(await next.restore(), { title: "Vase" });
+  await next.clear();
+  assert.deepEqual(await readdir(path), []);
+  assert.equal(await new api.RecoveryStore(path, codec).pending(), null);
+});
+
+test("a damaged recovery copy is set aside and new work is protected", async t => {
+  const path = await temporary(t);
+  await new api.RecoveryStore(path, codec).pending();
+  await writeFile(join(path, "recovery.3dstudio"), "junk");
+  await writeFile(join(path, "recovery.json"), JSON.stringify({ title: "Broken", savedAt: new Date().toISOString(), hash: "x" }));
+  const store = new api.RecoveryStore(path, codec);
+  assert.equal((await store.pending()).title, "Broken");
+  await assert.rejects(store.restore(), /could not be opened/);
+  assert.deepEqual(await readdir(path), ["recovery-damaged.3dstudio"]);
+  assert.equal(await store.save({ title: "New" }), true);
+});
+
+test("the cost estimate adds material, time and design", () => {
+  const rates = api.readRates({ currency: "INR", spoolPrice: 1200, powerWatts: 100, electricityPrice: 8, wearPerHour: 10,
+    workPerHour: 200, designPerHour: 300, failurePercent: 10, profitPercent: 30, taxPercent: 18 });
+  const estimate = api.estimateCost({ grams: 25, seconds: 7200 }, rates, { copies: 10, handsOnMinutes: 15, designMinutes: 60, otherCost: 0 });
+  // 30 material + 1.6 electricity + 20 wear, 10% for failures, 50 hands-on work, 300 design over 10 copies
+  assert.ok(Math.abs(estimate.each - (51.6 * 1.1 + 50 + 30)) < 1e-9);
+  assert.ok(Math.abs(estimate.all - estimate.each * 10) < 1e-9);
+  assert.ok(Math.abs(estimate.priceWithTax - estimate.each * 1.3 * 1.18) < 1e-9);
+  assert.deepEqual(estimate.missing, []);
+  assert.equal(api.estimateCost({ resinMl: 50 }, { ...api.emptyRates, currency: "INR", resinPrice: 2000 }, api.emptyJob).each, 100);
+  assert.equal(api.estimateCost({ grams: 25 }, api.emptyRates, api.emptyJob), undefined, "no price, no invented total");
+  assert.equal(api.readJob({ copies: 0 }).copies, 1);
+  assert.equal(api.currencyForLocale("en-IN"), "INR");
+});
+
+test("a busy AI is asked again, then other free models are tried, without surprise costs", async () => {
+  const models = ["gemini-3.8-flash", "gemini-4-argon", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-pro"]
+    .map(id => ({ id, name: id }));
+  const run = async (provider, chosen, statusOf) => {
+    const asked = [];
+    const fetcher = async (url, init) => {
+      const id = provider === "gemini" ? /models\/([^:]+):/.exec(url)[1] : JSON.parse(init.body).model;
+      asked.push(id);
+      const status = statusOf(id, asked.length);
+      return status === 200 ? Response.json({ candidates: [{ content: { parts: [{ text: "ok" }] } }], choices: [{ message: { content: "ok" } }] })
+        : Response.json({ error: {} }, { status });
+    };
+    const result = await api.askAiPatiently({ provider, key: "k" }, chosen, models, "", "x", undefined, fetcher, AbortSignal.timeout(5000), async () => {})
+      .catch(error => error);
+    return { asked, result };
+  };
+  assert.deepEqual(api.backupAiModels("gemini", "gemini-3.8-flash", models), ["gemini-3.6-flash", "gemini-3.5-flash-lite"]);
+  assert.deepEqual(api.backupAiModels("gemini", "gemini-4-argon", models), []);
+  assert.deepEqual(await run("gemini", "gemini-3.8-flash", (_id, count) => count === 1 ? 503 : 200),
+    { asked: ["gemini-3.8-flash", "gemini-3.8-flash"], result: { text: "ok", model: "gemini-3.8-flash" } });
+  assert.equal((await run("gemini", "gemini-3.8-flash", id => id === "gemini-3.8-flash" ? 503 : 200)).result.model, "gemini-3.6-flash");
+  assert.equal((await run("gemini", "gemini-3.8-flash", id => id.endsWith("lite") ? 200 : id.includes("3.6") ? 404 : 429)).result.model, "gemini-3.5-flash-lite");
+  const down = await run("gemini", "gemini-3.8-flash", () => 503);
+  assert.equal(down.asked.length, 7);
+  assert.match(down.result.message, /too busy.*key is fine/);
+  assert.match((await run("gemini", "gemini-3.8-flash", () => 429)).result.message, /free limit/);
+  assert.deepEqual((await run("gemini", "gemini-3.8-flash", () => 403)).asked, ["gemini-3.8-flash"], "a refused key is not retried");
+  assert.deepEqual((await run("openai", "gpt-x", () => 503)).asked, ["gpt-x", "gpt-x", "gpt-x"], "paid services keep the chosen model");
+  assert.deepEqual((await run("openai", "gpt-x", () => 429)).asked, ["gpt-x"]);
+});

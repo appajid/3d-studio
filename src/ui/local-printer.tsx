@@ -1,3 +1,4 @@
+import { plainError } from "./preferences";
 import { NetworkPrinterPanel } from "./network-printer";
 import type { PrintSettings } from "../print/setup";
 import type { NetworkProtocol } from "../printer/network";
@@ -35,7 +36,7 @@ export function LocalPrinterPanel({ job, settings, disabled }: { job: SliceSumma
         const next = await window.studio.localPrinterStatus();
         if (!cancelled) { setStatus(next.status); setProgress(next.progress); }
       } catch (error) {
-        if (!cancelled) { setNote(String(error)); setStatus(undefined); setCamera(false); }
+        if (!cancelled) { setNote(plainError(error)); setStatus(undefined); setCamera(false); }
       }
     };
     void refresh();
@@ -62,7 +63,7 @@ export function LocalPrinterPanel({ job, settings, disabled }: { job: SliceSumma
     if (working) return;
     setWorking(true);
     setNote("");
-    try { await work(); } catch (error) { setNote(error instanceof Error ? error.message : String(error)); }
+    try { await work(); } catch (error) { setNote(plainError(error)); }
     finally { setWorking(false); }
   }
   function pair(event: FormEvent) {
@@ -143,7 +144,7 @@ export function LocalPrinterPanel({ job, settings, disabled }: { job: SliceSumma
         {camera && (frame ? <img className="local-frame" src={frame} alt="Live printer camera" /> :
           <p>Waiting for a live camera frame…</p>)}
         <p>{job?.connectedPackage ? `Reviewed job · ${job.material.toUpperCase()} · ${job.layers} layers` :
-          "Generate a connected print package in Print Setup."}</p>
+          "Generate a connected print package in Print Studio."}</p>
         {job?.connectedPackage && job.printer !== status.model &&
           <p className="warning-text">The reviewed package is for {job.customPrinter?.name ?? printers[job.printer].label}. Slice it for this printer to continue.</p>}
         {status.primaryRoute && !status.primaryRoute.ready && <p className="warning-text">

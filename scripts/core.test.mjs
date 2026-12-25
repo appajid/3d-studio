@@ -1007,7 +1007,7 @@ test("desktop IPC saves, reopens, imports and exports via the file service", asy
     loadURL(url) { opened = url; return Promise.resolve(); }
   }
   const electron = {
-    app: { whenReady: () => Promise.resolve(), on() {}, getAppPath: () => process.cwd(), getPath: () => directory, getVersion: () => "0.1.0" },
+    app: { requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), on() {}, getAppPath: () => process.cwd(), getPath: () => directory, getVersion: () => "0.1.0" },
     BrowserWindow: TestWindow,
     ipcMain: { handle(name, handler) { handlers.set(name, handler); }, on() {} },
     session: { defaultSession: { setPermissionCheckHandler() {}, setPermissionRequestHandler() {} } },

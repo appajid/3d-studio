@@ -10,8 +10,9 @@ import type { PartBundle } from "../create/part-bundle";
 import type { ImportedMesh } from "../interchange/mesh-part";
 
 import type { LocalPrinterBridge } from "../printer/local";
+import type { AiBridge, RecoveryBridge } from "../ai/api";
 
-export interface StudioBridge extends PrintBridge, ResinBridge, LocalPrinterBridge, NetworkPrinterBridge {
+export interface StudioBridge extends PrintBridge, ResinBridge, LocalPrinterBridge, NetworkPrinterBridge, AiBridge, RecoveryBridge {
   importModel(format?: MeshFormat): Promise<{ format: "stl"; asset: ModelAsset } |
     ({ format: Exclude<MeshFormat, "stl"> } & ImportedMesh) | null>;
   importRaster(format: RasterFormat): Promise<{ name: string; bytes: Uint8Array } | null>;

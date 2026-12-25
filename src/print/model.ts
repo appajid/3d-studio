@@ -47,11 +47,11 @@ export function printPlateFiles(parts: Uint8Array[], bounds: Vec3, geometry?: Pr
         if (![x, y, z].every(Number.isFinite)) throw new Error("A model has coordinates that cannot be sliced.");
         if (x < -epsilon || y < -epsilon || z < -epsilon ||
             x > bounds[0] + epsilon || y > bounds[1] + epsilon || z > bounds[2] + epsilon) {
-          throw new Error(`Object ${id} is outside this printer’s build space. Adjust it in Prepare.`);
+          throw new Error(`Object ${id} is outside this printer’s build space. Adjust it in Print Studio.`);
         }
         minZ = Math.min(minZ, z);
         if (geometry?.diameter !== undefined && !fitsRoundPlate(x, y, geometry.diameter)) {
-          throw new Error(`Object ${id} is outside the round build plate. Adjust it in Prepare.`);
+          throw new Error(`Object ${id} is outside the round build plate. Adjust it in Print Studio.`);
         }
         const values = [x - (geometry?.offset[0] ?? 0), y - (geometry?.offset[1] ?? 0), z].map(value => Math.round(value * 100_000) / 100_000);
         const key = values.join(",");
@@ -67,10 +67,10 @@ export function printPlateFiles(parts: Uint8Array[], bounds: Vec3, geometry?: Pr
         const annotation = colors ? trianglePaint(view, offset + 12, colors) : "";
         faces.push(`<triangle v1="${ids[0]}" v2="${ids[1]}" v3="${ids[2]}"${annotation}/>`);
       } else if (requireIntactFaces) {
-        throw new Error(`Object ${id} has a degenerate triangle. Repair the model in Prepare before slicing.`);
+        throw new Error(`Object ${id} has a degenerate triangle. Repair the model in Print Studio before slicing.`);
       }
     }
-    if (minZ > epsilon) throw new Error(`Object ${id} sits above the plate. Drop it onto the plate in Prepare.`);
+    if (minZ > epsilon) throw new Error(`Object ${id} sits above the plate. Drop it onto the plate in Print Studio.`);
     if (!faces.length) throw new Error(`Object ${id} has no usable surface.`);
     const object = `<object id="${id}" type="model"><mesh><vertices>${vertices.join("")}</vertices><triangles>${faces.join("")}</triangles></mesh></object>`;
     xmlBytes += object.length;

@@ -18,7 +18,7 @@ const binaryDigest = "3cd83fba86b4e4f1293412e907f4deede8bbe01600de0dde0a165bb573
 
 export function normalizePrusaApp(path: string) {
   if (process.platform !== "darwin" || process.arch !== "arm64") {
-    throw new Error("These Prusa profiles are qualified on Apple Silicon Macs.");
+    throw new Error("Resin printers and this Prusa printer can only be prepared on an Apple Silicon Mac for now. Your design and its files work on any computer.");
   }
   if (typeof path !== "string" || !isAbsolute(path) || path.length > 4096 || path.includes("\0") ||
       basename(normalize(path)) !== "PrusaSlicer.app") {

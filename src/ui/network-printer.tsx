@@ -1,3 +1,4 @@
+import { plainError } from "./preferences";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { networkJobMatches, networkNames, networkProfileSupported, type NetworkProtocol, type NetworkStatus } from "../printer/network";
 import type { SliceSummary } from "../print/api";
@@ -40,7 +41,7 @@ export function NetworkPrinterPanel({ settings, job, protocol, setWorking }: {
         const result = await window.studio.networkPrinterStatus();
         if (!stopped) { setStatus(result ?? undefined); setConnectionError(""); }
       } catch (error) {
-        if (!stopped) setConnectionError(error instanceof Error ? error.message : String(error));
+        if (!stopped) setConnectionError(plainError(error));
       }
       if (!stopped) next = setTimeout(() => void poll(), 1700);
     }
@@ -71,7 +72,7 @@ export function NetworkPrinterPanel({ settings, job, protocol, setWorking }: {
     setWorking(true);
     setNotice("");
     try { await work(); }
-    catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
+    catch (error) { setNotice(plainError(error)); }
     finally { setBusy(false); setWorking(false); }
   }
 
@@ -90,7 +91,7 @@ export function NetworkPrinterPanel({ settings, job, protocol, setWorking }: {
     {!displayed ? <form onSubmit={connect}>
       <p className="prepare-detail">{supported
         ? `Pairing profile · ${printPrinterFor(settings)?.label}`
-        : "Select a compatible printer in Print Setup. Use a front-left rectangular custom Klipper or Marlin 2 profile for your matching server."}</p>
+        : "Select a compatible printer in Print Studio. Use a front-left rectangular custom Klipper or Marlin 2 profile for your matching server."}</p>
       <fieldset disabled={working || !supported}>
         <label className="print-field">Local server URL
           <input required value={address} onChange={event => setAddress(event.target.value)}
@@ -127,7 +128,7 @@ export function NetworkPrinterPanel({ settings, job, protocol, setWorking }: {
       {camera && !connectionError && (frame ? <img className="local-frame" src={frame} alt="Printer camera snapshot" /> :
         <p>Waiting for a camera snapshot…</p>)}
       <p>{job && networkJobMatches(job, displayed) ? `Reviewed plate · ${job.material.toUpperCase()} · ${job.layers} layers` :
-        "Generate a layer preview for this printer in Print Setup."}</p>
+        "Generate a layer preview for this printer in Print Studio."}</p>
       <button className="print-cta" disabled={working || !!connectionError || locked || !job ||
         !networkJobMatches(job, displayed) || !["idle", "complete", "failed"].includes(displayed.state)}
         onClick={() => { if (job) void action(async () => {

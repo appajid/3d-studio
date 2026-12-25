@@ -1,5 +1,7 @@
+import { CostEstimate } from "./cost-estimate";
 import { useEffect, useState } from "react";
 import type { EngineStatus } from "../print/api";
+import { useLevel } from "./level";
 import { resinProfiles, type ResinFormat, type ResinSummary } from "../print/resin";
 
 const display = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -9,7 +11,7 @@ export function ResinOptions({ format, select, supports, change, disabled }: {
 }) {
   const profile = resinProfiles[format];
   return <>
-    <div className="panel-kicker">Print Setup</div>
+    <div className="panel-kicker">Print Studio</div>
     <h1>Resin printing</h1>
     <label className="print-field">Resin printer
       <select value={format} disabled={disabled} onChange={event => select(event.target.value as ResinFormat)}>
@@ -30,10 +32,11 @@ export function ResinOptions({ format, select, supports, change, disabled }: {
   </>;
 }
 
-export function ResinReview({ format, engine, issue, checking, slicing, job, disabled, configure, prepare, slice, cancel, save }: {
-  format: ResinFormat; engine?: EngineStatus; issue?: string; checking: boolean; slicing: boolean; disabled: boolean; job?: ResinSummary;
+export function ResinReview({ format, engine, issue, checking, slicing, job, disabled, configure, prepare, slice, cancel, save, projectId }: {
+  projectId: string; format: ResinFormat; engine?: EngineStatus; issue?: string; checking: boolean; slicing: boolean; disabled: boolean; job?: ResinSummary;
   configure: () => void; prepare: () => void; slice: () => void; cancel: () => void; save: () => void;
 }) {
+  const { more } = useLevel();
   const duration = job ? Math.ceil(job.seconds / 60) : 0;
   const estimate = duration >= 60 ? `${Math.floor(duration / 60)} hr ${duration % 60} min` : `${duration} min`;
   return <>
@@ -43,19 +46,20 @@ export function ResinReview({ format, engine, issue, checking, slicing, job, dis
     {engine?.needs === "engine" && <button type="button" disabled={disabled} onClick={configure}>Choose PrusaSlicer 2.9.7</button>}
     <p className="prepare-detail">This workflow exports a local .{format} file.</p>
     {checking ? <p role="status">Checking build plate fit…</p> : issue ? <p role="status">{issue}</p> : null}
-    <button type="button" disabled={disabled} onClick={prepare}>Open resin build space in Prepare</button>
+    <button type="button" disabled={disabled} onClick={prepare}>Open resin build space in Arrange</button>
     <div className="resin-actions">
-      {slicing ? <button type="button" onClick={cancel}>Cancel slicing</button> :
-        <button type="button" className="primary" disabled={disabled || checking || !!issue || !engine?.ready} onClick={slice}>Slice resin plate</button>}
-      {job && <button type="button" disabled={disabled} onClick={save}>Export .{format}</button>}
+      {slicing ? <button type="button" onClick={cancel}>{more ? "Cancel slicing" : "Stop"}</button> :
+        <button type="button" className="primary" disabled={disabled || checking || !!issue || !engine?.ready} onClick={slice}>{more ? "Slice resin plate" : "Prepare my print"}</button>}
+      {job && <button type="button" disabled={disabled} onClick={save}>{more ? `Export .${format}` : "Save print file"}</button>}
     </div>
     {job && <dl className="resin-specs">
       <div><dt>Layers</dt><dd>{job.layers}</dd></div>
       <div><dt>Estimated time</dt><dd>{estimate}</dd></div>
       <div><dt>Estimated resin</dt><dd>{display.format(job.resinMl)} mL</dd></div>
-      <div><dt>Exposure per layer</dt><dd>{display.format(job.exposure)} s</dd></div>
-      <div><dt>Initial exposure</dt><dd>{display.format(job.initialExposure)} s</dd></div>
+      {more && <><div><dt>Exposure per layer</dt><dd>{display.format(job.exposure)} s</dd></div>
+        <div><dt>Initial exposure</dt><dd>{display.format(job.initialExposure)} s</dd></div></>}
     </dl>}
+    {job && <CostEstimate usage={{ resinMl: job.resinMl, seconds: job.seconds }} projectId={projectId} />}
   </>;
 }
 

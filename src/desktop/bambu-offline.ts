@@ -10,7 +10,7 @@ import { runOrcaProcess } from "./orca-process";
 export const defaultBambuApp = "/Applications/BambuStudio.app";
 
 export function normalizeBambuApp(input: string) {
-  if (process.platform !== "darwin") throw new Error("P3C and H3C offline slicing is qualified on macOS only.");
+  if (process.platform !== "darwin") throw new Error("This printer can only be prepared on a Mac for now.");
   if (typeof input !== "string" || !isAbsolute(input) || input.length > 4096 || input.includes("\0") ||
       basename(normalize(input)) !== "BambuStudio.app") {
     throw new Error("Choose the official BambuStudio.app application.");

@@ -284,7 +284,8 @@ function createViewport(host: HTMLDivElement, onPick: (hit: SurfacePick | null, 
     const aspect = perspective.aspect;
     const radius = Math.max(dimensions.length() / 2, 4);
     orthographicDistance = Math.max(1000, radius * 2);
-    const distance = framingBounds
+    // Frame the whole model in the narrower direction, so nothing is cut off.
+    const distance = framingBounds || meshes.size
       ? radius / (0.86 * Math.sin(Math.min(halfAngle, Math.atan(Math.tan(halfAngle) * aspect))))
       : max * 1.55 / Math.max(0.56, Math.min(1, aspect));
     if (camera === orthographic) {

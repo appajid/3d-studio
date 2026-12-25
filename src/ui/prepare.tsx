@@ -8,6 +8,7 @@ import type { RepairPreview } from "../geometry/worker";
 import type { FitReport, Placement } from "../prepare/plate";
 import { checkBuildPlate, inspectMesh } from "./geometry-client";
 import { NumericField } from "./numeric-field";
+import { useLevel } from "./level";
 
 const mm = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const integers = new Intl.NumberFormat();
@@ -42,7 +43,7 @@ export function PrepareTools({ plate, change, count, scanning, fitIssues, error,
   fitIssues: number; error?: string; retry: () => void;
 }) {
   return <>
-    <div className="panel-kicker"><span className="live-dot" /> Prepare</div>
+    <div className="panel-kicker"><span className="live-dot" /> Print Studio</div>
     <h1>Check your model</h1>
     <p className="prepare-intro">Check whether your model fits and look for gaps or other surface issues.</p>
     <fieldset className="plate-fields"><legend>Build space <small>mm</small></legend>
@@ -119,6 +120,7 @@ export function PreparePanel({ selected, mesh, fit, scanning, activeRepair, prev
     scan: () => void; clear: () => void; setup: () => void };
 
 }) {
+  const { more } = useLevel();
   const report = surface?.inspection?.report;
   if (!selected) return <div className="no-selection"><h2>Select an object</h2>
     <p>Choose a model on the plate or in the object list to check its shape and placement.</p></div>;
@@ -172,11 +174,11 @@ export function PreparePanel({ selected, mesh, fit, scanning, activeRepair, prev
       <h3>Orientation</h3>
       <p className="prepare-copy">Lay flat looks for a broad face that fits. You can also turn the model yourself.</p>
       <div className="prepare-actions"><button className="primary" onClick={() => place("lay-flat")}>Lay flat</button>
-        <button title="Rotate 90 degrees around the X axis" onClick={() => place("turn-x")}>Turn X</button>
-        <button title="Rotate 90 degrees around the Y axis" onClick={() => place("turn-y")}>Turn Y</button>
-        <button title="Rotate 90 degrees around the Z axis" onClick={() => place("turn-z")}>Turn Z</button></div>
+        <button title="Rotate 90 degrees around the X axis" onClick={() => place("turn-x")}>{more ? "Turn X" : "Tip forward"}</button>
+        <button title="Rotate 90 degrees around the Y axis" onClick={() => place("turn-y")}>{more ? "Turn Y" : "Tip sideways"}</button>
+        <button title="Rotate 90 degrees around the Z axis" onClick={() => place("turn-z")}>{more ? "Turn Z" : "Spin"}</button></div>
     </section>
-    {booleanOptions.objects.length > 1 && <section>
+    {more && booleanOptions.objects.length > 1 && <section>
       <h3>Combine solids</h3>
       <label className="print-field">Second object
         <select value={booleanOptions.tool === selected.id ? "" : booleanOptions.tool}
@@ -193,7 +195,7 @@ export function PreparePanel({ selected, mesh, fit, scanning, activeRepair, prev
             object.id === booleanOptions.tool && object.id !== selected.id)} onClick={() => booleanOptions.apply(mode)}>{label}</button>)}
       </div>
     </section>}
-    <section>
+    {more && <section>
       <h3>Support preparation</h3>
       <label className="print-field">Overhang angle from horizontal
         <select value={support.angle} onChange={event => support.changeAngle(Number(event.currentTarget.value))}>
@@ -208,8 +210,8 @@ export function PreparePanel({ selected, mesh, fit, scanning, activeRepair, prev
         `${mm.format(support.report.areaMm2)} mm² of downward-facing surface${support.report.clipped ? " (partial highlight)" : ""}.` :
         "No overhangs found at this angle."}</p>}
       <p className="prepare-detail">Review the generated supports in the layer preview after slicing.</p>
-      <button onClick={support.setup}>Enable automatic supports in Print Setup</button>
-    </section>
+      <button onClick={support.setup}>Enable automatic supports in Slice and print</button>
+    </section>}
     <section>
       <h3>Model surface</h3>
       {!mesh ? <p className="prepare-copy">This shape was created from a built-in solid.</p> :

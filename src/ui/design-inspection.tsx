@@ -87,7 +87,7 @@ function MassEstimate({ volumeMm3, assigned }: { volumeMm3?: number; assigned?: 
         <dd>{mass === undefined ? "Unavailable" : mass < 0.000001 ? "Less than 0.000001 g" : `${coordinate.format(mass)} g`}</dd>
       </dl>
       {invalidDensity && <p>Enter a density greater than zero.</p>}
-      <p>Uses the whole model volume at uniform density. Print Setup estimates filament for the sliced job.</p>
+      <p>Uses the whole model volume at uniform density. Print Studio estimates filament for the sliced job.</p>
     </>}
   </fieldset>;
 }
@@ -113,7 +113,7 @@ export function DesignInspection({ object, inspection, close, split, busy }: {
         <dt>Surface area</dt><dd>{unit.format(measurements.areaMm2)} mm²</dd>
         <dt>Whole-part volume</dt><dd>{measurements.volumeMm3 === undefined ? "Unavailable" : `${unit.format(measurements.volumeMm3)} mm³`}</dd>
       </dl>
-      {measurements.volumeStatus === "open-or-invalid" && <p>Volume requires a closed, consistently oriented solid. Use Prepare to inspect the mesh.</p>}
+      {measurements.volumeStatus === "open-or-invalid" && <p>Volume requires a closed, consistently oriented solid. Use Print Studio to inspect the mesh.</p>}
       {measurements.volumeStatus === "limited" && <p>This model is too detailed for a closed-solid volume check.</p>}
       <MassEstimate key={`${object.id}/${object.designMaterial ?? ""}`} assigned={object.designMaterial} volumeMm3={object.role !== "hole" && measurements.volumeStatus === "verified" ? measurements.volumeMm3 : undefined} />
       <fieldset><legend>Center of mass</legend>

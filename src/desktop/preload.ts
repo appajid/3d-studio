@@ -42,6 +42,18 @@ const studio: StudioBridge = {
   localCamera: enabled => ipcRenderer.invoke("studio:printer-camera", enabled),
   localCameraFrame: () => ipcRenderer.invoke("studio:printer-frame"),
   startLocalPrint: (id, tray) => ipcRenderer.invoke("studio:printer-start", id, tray),
+  aiSettings: () => ipcRenderer.invoke("studio:ai-settings"),
+  connectAi: setup => ipcRenderer.invoke("studio:ai-connect", setup),
+  chooseAiModel: (provider, model) => ipcRenderer.invoke("studio:ai-choose", provider, model),
+  forgetAi: provider => ipcRenderer.invoke("studio:ai-forget", provider),
+  openAiKeyPage: provider => ipcRenderer.invoke("studio:ai-key-page", provider),
+  askAi: request => ipcRenderer.invoke("studio:ai-ask", request),
+  cancelAi: id => ipcRenderer.invoke("studio:ai-cancel", id),
+  pendingRecovery: () => ipcRenderer.invoke("studio:recovery-pending"),
+  restoreRecovery: () => ipcRenderer.invoke("studio:recovery-restore"),
+  clearRecovery: () => ipcRenderer.invoke("studio:recovery-clear"),
+  saveRecovery: (project, fileName) => ipcRenderer.invoke("studio:recovery-save", project, fileName),
+  reloadWindow: () => ipcRenderer.invoke("studio:reload"),
   setDirty: value => ipcRenderer.send("studio:dirty", value),
 };
 contextBridge.exposeInMainWorld("studio", studio);

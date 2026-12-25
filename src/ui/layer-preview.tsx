@@ -3,6 +3,7 @@ import type { SliceSummary } from "../print/api";
 import { features, travel, type LayerView } from "../print/preview";
 import { customBed } from "../print/custom-printer";
 import { printers } from "../print/setup";
+import { useLevel } from "./level";
 import type {} from "../desktop/bridge";
 
 const colors = ["#17624e", "#489074", "#aa642e", "#906334", "#426da0", "#875293",
@@ -11,14 +12,18 @@ const toolColors = ["#126449", "#9c451e", "#416da1", "#875293", "#8a6d1a", "#428
 function filamentColor(tool: SliceSummary["materials"][number]) {
   return tool.color && tool.color.toLowerCase() !== "#ffffff" ? tool.color : toolColors[tool.tool % toolColors.length];
 }
+const onlyTravel = [travel];
 const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 export function LayerPreview({ job }: { job: SliceSummary }) {
   const channelLabel = job.printer === "mk4smmu3" ? "Slot" : job.printer === "xl2" ? "Tool" : "Filament";
   const [number, setNumber] = useState(1);
   const [path, setPath] = useState<{ number: number; through: boolean; layer?: LayerView; error?: string }>();
   const [through, setThrough] = useState(false);
-  const [byMaterial, setByMaterial] = useState(false);
-  const [hiddenFeatures, setHiddenFeatures] = useState<number[]>([travel]);
+  const { more } = useLevel();
+  const [pickedByMaterial, setByMaterial] = useState(false);
+  const [pickedHidden, setHiddenFeatures] = useState<number[]>(onlyTravel);
+  // Beginner has no filters, so it always shows the ordinary picture.
+  const byMaterial = more && pickedByMaterial, hiddenFeatures = more ? pickedHidden : onlyTravel;
   const [hiddenTools, setHiddenTools] = useState<number[]>([]);
   const [showPlate, setShowPlate] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -168,11 +173,11 @@ export function LayerPreview({ job }: { job: SliceSummary }) {
           onChange={event => setThrough(event.currentTarget.value === "through")}>
           <option value="one">Only this layer</option><option value="through">Up to this layer</option>
         </select></label>
-        <label>Colour by <select aria-label="Colour toolpaths by" value={byMaterial ? "material" : "feature"}
+        {more && <label>Colour by <select aria-label="Colour toolpaths by" value={byMaterial ? "material" : "feature"}
           onChange={event => setByMaterial(event.currentTarget.value === "material")}>
           <option value="feature">Feature</option><option value="material">Filament</option>
-        </select></label>
-        {(job.findings.length > 0 || job.omittedFindings > 0) && <details className="layer-findings">
+        </select></label>}
+        {(more || job.partial) && (job.findings.length > 0 || job.omittedFindings > 0) && <details className="layer-findings">
           <summary>G-code details</summary>
           <div className="finding-list">
             <p>Commands outside the model preview stay in the G-code. A command marked “Partial toolpath” can hide or change printed paths.</p>
@@ -189,7 +194,7 @@ export function LayerPreview({ job }: { job: SliceSummary }) {
           </div>
         </details>}
       </div>
-      <div className="layer-legend" aria-label="Path filters">
+      {more && <div className="layer-legend" aria-label="Path filters">
         {features.map((label, index) => <label key={label}>
           <input type="checkbox" checked={!hiddenFeatures.includes(index)}
             onChange={event => setHiddenFeatures(event.currentTarget.checked
@@ -197,7 +202,7 @@ export function LayerPreview({ job }: { job: SliceSummary }) {
           {!byMaterial && <i className="swatch" style={{ background: colors[index] }} />}
           {label}
         </label>)}
-      </div>
+      </div>}
       {byMaterial && <div className="layer-legend" aria-label="Logical filament filters">
         {job.materials.map(material => <label key={material.tool}>
           <input type="checkbox" checked={!hiddenTools.includes(material.tool)}

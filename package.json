@@ -13,7 +13,7 @@
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
-    "test": "npm run typecheck && npm run build && node --test scripts/core.test.mjs scripts/prepare.test.mjs scripts/print.test.mjs scripts/interchange.test.mjs scripts/network.test.mjs",
+    "test": "npm run typecheck && npm run build && node --test scripts/core.test.mjs scripts/prepare.test.mjs scripts/print.test.mjs scripts/interchange.test.mjs scripts/network.test.mjs scripts/studio.test.mjs",
     "package": "npm run build && node scripts/package.mjs"
   },
   "dependencies": {

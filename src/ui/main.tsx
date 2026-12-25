@@ -84,7 +84,7 @@ import { FaceSketchEditor, type FaceSketchTool } from "./face-sketch-editor";
 import { canDescribePath, pickDescribedHole, type DescribedEdit } from "../create/describe-edit";
 import { DescribeEditDialog } from "./describe-edit-dialog";
 import { faceSketchPlacement, faceSketchProfile, faceSketchReference, type FaceSketchReference } from "../create/face-sketch";
-import { designImportFormats, designExportFormats, exchangeLabels, isReliefFormat, type MeshFormat } from "../interchange/formats";
+import { designImportFormats, designExportFormats, exchangeLabels, isReliefFormat, type ExchangeFormat, type MeshFormat } from "../interchange/formats";
 import { DrawingSheetDialog } from "./drawing-sheet-dialog";
 import type { DrawingSheetOptions } from "../interchange/drawing-sheet";
 import { FormatDropdown } from "./format-dropdown";
@@ -120,6 +120,13 @@ import type { HandoffRequest, HandoffResult } from "../printer/bambu";
 import type { EngineStatus, SliceSummary } from "../print/api";
 import { defaultPrintSettings, isBambuOfflineModel, printPrinterFor, resolveSettings, type PrintSettings } from "../print/setup";
 import { maxPrintObjects } from "../print/model";
+import { AiAssistant, AiDesign, useAiStudio, type AiPreview } from "./ai-studio";
+import { planFromObject } from "../ai/plan";
+import { useDesignTime } from "./cost-estimate";
+import { LevelContext, LevelPicker, WelcomeDialog, saveLevel, savedLevel, type Level } from "./level";
+import { plainError } from "./preferences";
+import { ErrorScreen, RecoveryDialog, useAutosave } from "./recovery";
+import type { RecoveryInfo } from "../desktop/recovery";
 import "./style.css";
 
 const freshProject = () => newProject(crypto.randomUUID(), crypto.randomUUID(), new Date().toISOString());
@@ -128,6 +135,10 @@ const noNotes = [] as const;
 const partKinds = Object.keys(partCatalog) as PartKind[];
 const units = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 type Workspace = "create" | "prepare" | "print";
+const beginnerImports: readonly ExchangeFormat[] = ["stl", "3mf", "obj", "step", "svg", "png", "jpg"];
+const beginnerExports: readonly ExchangeFormat[] = ["stl", "3mf", "preview-png"];
+const technicalShapes = ["Paraboloid", "Icosahedron", "Dodecahedron", "Octahedron", "Tetrahedron"];
+const technicalCategories: readonly string[] = ["Hardware", "Generators"];
 const projectMark = (project: Project) => JSON.stringify([project.title,
   ...[plateWorkspace(project), ...(project.otherPlates ?? [])].map(item =>
     [item.plate, item.design.revision, item.printSetup ?? null, item.filamentPlan ?? null, item.resinSetup ?? null])]);
@@ -161,6 +172,17 @@ async function loadDesignMeshes(objects: ObjectNode[], assets: ModelAsset[]) {
 }
 
 function Studio() {
+  const [level, setLevel] = useState<Level | undefined>(savedLevel);
+  const shownLevel = level ?? "beginner";
+  const more = shownLevel !== "beginner", all = shownLevel === "advanced";
+  function changeLevel(next: Level) {
+    saveLevel(next);
+    setLevel(next);
+    if (next === "beginner" && technicalCategories.includes(shapeCategory)) setShapeCategory("Basic shapes");
+  }
+  const [recovery, setRecovery] = useState<{ ready: boolean; info?: RecoveryInfo }>({ ready: false });
+  const [recovered, setRecovered] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const [project, setProject] = useState(freshProject);
   const [history, setHistory] = useState(() => initialHistory(project.design));
   const otherHistories = useRef(new Map<string, History>());
@@ -205,7 +227,7 @@ function Studio() {
   const [assetDraft, setAssetDraft] = useState<{
     component: SavedComponent; rootIds: string[];
     suspended: { project: Project; meshes: Record<string, MeshData>; history: History; otherHistories: Map<string, History>;
-      saved: typeof saved; title: string; selection: string[] };
+      saved: typeof saved; title: string; selection: string[]; recovered: boolean };
   }>();
   const [status, setStatus] = useState("Ready");
   const [error, setError] = useState("");
@@ -235,9 +257,10 @@ function Studio() {
   const [shapeSearch, setShapeSearch] = useState("");
   const [shapeCategory, setShapeCategory] = useState<typeof shapeCategories[number]>("Basic shapes");
   const searchTerm = shapeSearch.trim().toLowerCase();
-  const visibleShapes = shapePresets.filter(shape => (searchTerm || shape.category === shapeCategory || shapeCategory === "All shapes") &&
+  const shownCategories = shapeCategories.filter(category => more || !technicalCategories.includes(category));
+  const visibleShapes = shapePresets.filter(shape => (more || !technicalShapes.includes(shape.name)) && shownCategories.includes(shape.category) && (searchTerm || shape.category === shapeCategory || shapeCategory === "All shapes") &&
     shape.name.toLowerCase().includes(searchTerm));
-  const visibleParts = partKinds.filter(kind => (searchTerm || shapeCategory === "All shapes" || partCatalog[kind].category === shapeCategory) &&
+  const visibleParts = partKinds.filter(kind => shownCategories.some(category => category === partCatalog[kind].category) && (searchTerm || shapeCategory === "All shapes" || partCatalog[kind].category === shapeCategory) &&
     partCatalog[kind].name.toLowerCase().includes(searchTerm));
   const visibleStarters = starterPresets.filter(preset => (searchTerm || shapeCategory === "Starter designs" ||
     shapeCategory === "All shapes") && preset.name.toLowerCase().includes(searchTerm));
@@ -564,10 +587,25 @@ function Studio() {
     .map(report => report.id)), [fits]);
   const activePlacementMode = visibleObjects.length ? designPlacementMode : "workplane";
   const comparison = activeRepair ?? activeSimplify?.preview;
-  const stageObjects = activeShellPlacement ? visibleObjects.map(object => object === activeShellPlacement.target ? activeShellPlacement.stock : object)
+  const aiActive = aiOpen && workspace === "create" && !assetDraft;
+  const ai = useAiStudio(aiActive, project.plate.id, plate);
+  const aiShown = ai.shown;
+  const aiMeshes = useMemo(() => aiShown?.mesh && aiShown.object.source.kind === "mesh"
+    ? { ...meshes, [aiShown.object.source.assetPath]: aiShown.mesh } : meshes, [aiShown, meshes]);
+  // A draft is shown by itself so models already on the plate do not cover it.
+  const aiObjects = useMemo(() => aiShown ? [aiShown.object] : [], [aiShown]);
+  const aiFramed = useRef<unknown>(undefined);
+  useEffect(() => {
+    const key = aiShown && ai.versions[ai.index]?.label;
+    if (aiFramed.current === key) return;
+    aiFramed.current = key;
+    requestView("fit");
+  }, [aiShown, ai.versions, ai.index]);
+  useDesignTime(project.id, workspace === "create" && !assetDraft);
+  const stageObjects = aiShown ? aiObjects : activeShellPlacement ? visibleObjects.map(object => object === activeShellPlacement.target ? activeShellPlacement.stock : object)
     : comparison?.showAfter ? visibleObjects.map(object => object === selected ? comparison.object : object)
     : memberOverlay ? [...visibleObjects, memberOverlay] : visibleObjects;
-  const stageMeshes = activeShellPlacement?.stock.source.kind === "mesh"
+  const stageMeshes = aiShown ? aiMeshes : activeShellPlacement?.stock.source.kind === "mesh"
     ? { ...meshes, [activeShellPlacement.stock.source.assetPath]: activeShellPlacement.mesh }
     : comparison?.showAfter ? { ...meshes, [comparison.asset.path]: comparison.result.mesh } : meshes;
   const draftTitle = title.trim() || "Untitled project";
@@ -582,12 +620,38 @@ function Studio() {
       : undefined);
   const resinIssue = !objects.length ? "Add or import a model in Design first."
     : objects.length > maxPrintObjects ? `Slice up to ${maxPrintObjects} objects on one plate.`
-    : fitError || (warningIds.size ? "Move or resize the flagged models in Prepare." : undefined) ||
+    : fitError || (warningIds.size ? "Move or resize the flagged models in Print Studio." : undefined) ||
       (placingDrain ? "Click a surface to place the hole, or cancel placement." : hollowIssue || undefined);
   const checkingResinFit = scanning || (!!objects.length && !fitError && fits.length !== objects.length);
   const checkingPrintFit = scanning || (!!printPrinter && !!objects.length && !fitError && fits.length !== objects.length);
-  const dirty = saved ? mark !== saved.mark : history.current.revision !== 0 || draftTitle !== "Untitled project" || !!project.printSetup || !!savedResin || !!savedPlan || !!project.otherPlates?.length;
+  const dirty = recovered || (saved ? mark !== saved.mark : history.current.revision !== 0 || draftTitle !== "Untitled project" || !!project.printSetup || !!savedResin || !!savedPlan || !!project.otherPlates?.length);
   useEffect(() => { window.studio?.setDirty(dirty); }, [dirty]);
+  function projectFile(): Project {
+    const refs = new Set([printProject, ...(printProject.otherPlates ?? [])].flatMap(item => item.design.objects.flatMap(objectAssetPaths)));
+    return { ...printProject, title: draftTitle, assets: project.assets.filter(asset => refs.has(asset.path)) };
+  }
+  // While an asset source is open, the suspended project already has its copy.
+  useAutosave(recovery.ready && !assetDraft, dirty, mark, () => ({ project: projectFile(), fileName: saved?.name }), setImportNotice);
+  useEffect(() => {
+    let current = true;
+    void window.studio.pendingRecovery().then(info => { if (current) setRecovery(info ? { ready: false, info } : { ready: true }); },
+      () => { if (current) setRecovery({ ready: true }); });
+    return () => { current = false; };
+  }, []);
+  function restoreWork() {
+    void perform("Restoring your work…", async () => {
+      try {
+        const restored = await window.studio.restoreRecovery();
+        const data = await loadDesignMeshes([restored, ...(restored.otherPlates ?? [])].flatMap(item => item.design.objects), restored.assets);
+        replace(restored, data);
+        setRecovered(true);
+        setStatus("Restored your work. Save it to keep it.");
+      } finally { setRecovery({ ready: true }); }
+    });
+  }
+  function discardWork() {
+    void perform("Deleting the automatic copy…", async () => { await window.studio.clearRecovery(); setRecovery({ ready: true }); });
+  }
   useEffect(() => { if (intent) confirm.current?.showModal(); else confirm.current?.close(); }, [intent]);
 
   useEffect(() => {
@@ -1935,12 +1999,14 @@ function Studio() {
     setError("");
     setImportNotice("");
     try { await operation(); } catch (caught) {
-      const message = caught instanceof Error ? caught.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : "The action could not be completed.";
+      const message = plainError(caught);
       setError(message);
       onFailure?.(message);
     } finally { busyRef.current = false; setBusy(null); }
   }
   function replace(next: Project, data: Record<string, MeshData>, file?: { name: string; token: string }) {
+    ai.reset();
+    setRecovered(false);
     setDescribing(undefined);
     setAnimationOpen(false);
     setSculpt(undefined);
@@ -2012,15 +2078,13 @@ function Studio() {
   function save(copy = false) {
     if (assetDraft) { if (!copy) publishAssetSource(); return; }
     void perform("Saving project…", async () => {
-      const refs = new Set([printProject, ...(printProject.otherPlates ?? [])].flatMap(item =>
-        item.design.objects.flatMap(objectAssetPaths)));
-      const result = await window.studio.saveProject({ ...printProject, title: draftTitle,
-        assets: project.assets.filter(asset => refs.has(asset.path)) }, saved?.token, copy);
+      const result = await window.studio.saveProject(projectFile(), saved?.token, copy);
       if (!result) return;
       setProject(previous => ({ ...previous, title: draftTitle, revision: result.revision,
         ...(savedResin ? { resinSetup: savedResin } : {}) }));
       setTitle(draftTitle);
       setSaved({ ...result, mark });
+      setRecovered(false);
       setModelLesson(lesson => {
         if (!lesson || (lesson.step !== "save" && lesson.step !== "reopen") ||
             lesson.projectId !== project.id || lesson.plateId !== project.plate.id ||
@@ -2099,7 +2163,7 @@ function Studio() {
       const data = await loadDesignMeshes(design.objects, bundle.assets);
       setAssetDraft({
         component: latest.component, rootIds: bundle.objects.map(object => object.id),
-        suspended: { project: printProject, meshes, history, otherHistories: new Map(otherHistories.current), saved, title, selection },
+        suspended: { project: printProject, meshes, history, otherHistories: new Map(otherHistories.current), saved, title, selection, recovered },
       });
       replace({ ...freshProject(), title: bundle.title, plate: bundle.plate, design, assets: bundle.assets }, data);
       setSelectedIds(design.objects.slice(0, 1).map(object => object.id));
@@ -2111,6 +2175,8 @@ function Studio() {
   function restoreAssetProject(draft: NonNullable<typeof assetDraft>) {
     const { suspended } = draft;
     replace(suspended.project, suspended.meshes);
+    setWorkspace("create");
+    setRecovered(suspended.recovered);
     otherHistories.current = new Map(suspended.otherHistories);
     setHistory(suspended.history);
     setTitle(suspended.title);
@@ -2365,6 +2431,50 @@ function Studio() {
         bytes.reduce((sum, value) => sum + value.byteLength, 0) > maxProjectAssetBytes) {
       throw new Error("This project has reached its model storage limit.");
     }
+  }
+  function openStudio(studio: "design" | "ai" | "print") {
+    if (assetDraft || busyRef.current) return;
+    if (studio === "print") { if (workspace === "create") changeWorkspace("prepare"); }
+    else changeWorkspace("create");
+    if (studio === "ai") {
+      cancelNote();
+      setTransformTool(undefined); setBoxSelect(false); setRuler(false); setFacePick(undefined); setPendingShape(undefined);
+      setInspectedId(undefined); setEditingMember(undefined); setSculpt(undefined); setSimplifyDraft(undefined); setClearance(undefined);
+    }
+    setAiOpen(studio === "ai");
+  }
+  const aiEditableSelection = useMemo(() => selected && selection.length === 1 ? planFromObject(selected, plate) : undefined,
+    [selected, selection.length, plate]);
+  function acceptAi(draft: AiPreview) {
+    if (busyRef.current) return;
+    const { object, mesh, bytes } = draft;
+    const target = ai.source && history.current.objects.find(item => item.id === ai.source!.id);
+    if (ai.source && !target) { setError("The part you were changing is no longer in the project. Start again to add this as a new part."); return; }
+    if (totalObjects + designObjectCount([object]) - (target ? designObjectCount([target]) : 0) > maxObjects) {
+      setError("This design would exceed the project’s object limit.");
+      return;
+    }
+    void perform("Adding the design…", async () => {
+      let placed = object;
+      let note = "";
+      if (!target && objects.length) {
+        const all = mesh && object.source.kind === "mesh" ? { ...meshes, [object.source.assetPath]: mesh } : meshes;
+        const [fits, obstacles] = await Promise.all([checkBuildPlate([object], plate, all), checkBuildPlate(objects, plate, meshes)]);
+        try { placed = moveObjectBy(object, linkedPlacementOffset(fits, obstacles, plate, 0)); }
+        catch { note = " There was no free space, so it overlaps another object. Move it before printing."; }
+      }
+      requirePlacement(placed.transform.translationMm);
+      const { opacityPercent, designMaterial } = target ?? {};
+      const added: ObjectNode = target ? { ...placed, id: target.id, name: target.name,
+        ...(opacityPercent === undefined ? {} : { opacityPercent }), ...(designMaterial ? { designMaterial } : {}) } : placed;
+      if (mesh && bytes && object.source.kind === "mesh") storeMeshAsset(object.source.assetPath, object.name, { bytes, mesh });
+      setHistory(commit(history, target ? { op: "update", object: added } : { op: "insert", object: added }));
+      ai.reset();
+      setAiOpen(false);
+      setChosen(added.id);
+      requestView("fit");
+      setStatus(target ? `Updated ${added.name}. Undo brings the old version back.` : `Added ${added.name}.${note || " Change it here, or open Print Studio."}`);
+    });
   }
   function changeWorkspace(next: Workspace) {
     if (assetDraft || workspace === next) return;
@@ -2912,7 +3022,7 @@ function Studio() {
   }
   useEffect(() => {
     const onClipboard = (event: ClipboardEvent) => {
-      if (event.defaultPrevented || !canEditSelection || busyRef.current || document.querySelector("dialog[open]") ||
+      if (event.defaultPrevented || aiActive || !canEditSelection || busyRef.current || document.querySelector("dialog[open]") ||
           isTextEditing(event.target) || window.getSelection()?.isCollapsed === false) return;
       if (event.type === "paste") {
         if (!canPaste) return;
@@ -2953,17 +3063,18 @@ function Studio() {
       }
       // An open dialog owns the keyboard. Shortcuts must not change the design behind it.
       if (document.querySelector("dialog[open]")) return;
+      if (aiActive && !event.metaKey && !event.ctrlKey && event.key.toLowerCase() !== "f") return;
       const typing = isTextEditing(event.target);
       if (event.metaKey || event.ctrlKey) {
         if (key === "s") { event.preventDefault(); save(event.shiftKey); }
         if (key === "o") { event.preventDefault(); openOrNew("open"); }
         if (key === "z" && !typing) { event.preventDefault(); revert(event.shiftKey); }
-        if (key === "d" && !typing && workspace === "create" && selected && selection.length === 1 &&
+        if (key === "d" && !typing && workspace === "create" && !aiActive && selected && selection.length === 1 &&
             !event.repeat) {
           event.preventDefault();
           duplicateSelection(event.shiftKey ? "in-place" : duplicateStep ? "repeat" : "beside");
         }
-        if (key === "b" && !typing && workspace === "create" && !event.altKey && !event.repeat) {
+        if (key === "b" && !typing && workspace === "create" && !aiActive && !event.altKey && !event.repeat) {
           const action = event.shiftKey ? canUnbundle && unbundleSelection : canBundle && bundleSelection;
           if (action) { event.preventDefault(); action(); }
         }
@@ -3104,19 +3215,26 @@ function Studio() {
       onClick={addPlate}>Add plate</button>
   </div>;
 
-  const methodControl = <label className="print-field">Print technology
+  const methodControl = <label className="print-field">{level === "beginner" ? "What does your printer use?" : "Print technology"}
     <select disabled={Boolean(busy)} value={printMethod} onChange={event => {
       const method = event.currentTarget.value === "resin" ? "resin" : "filament";
       if (method === "resin" && !project.resinSetup) updateResin(defaultResinSetup);
       setPrintMethod(method);
       requestView("fit");
     }}>
-      <option value="filament">Filament (FFF)</option>
-      <option value="resin">Resin (SLA)</option>
+      <option value="filament">{level === "beginner" ? "Plastic filament on a spool" : "Filament (FFF)"}</option>
+      <option value="resin">{level === "beginner" ? "Liquid resin" : "Resin (SLA)"}</option>
     </select>
   </label>;
 
-  return <div className="app">
+  const printSteps = <nav className="print-steps" aria-label="Print Studio steps">
+    <button type="button" aria-current={workspace === "prepare" ? "step" : undefined} disabled={Boolean(busy)}
+      onClick={() => changeWorkspace("prepare")}>1. Arrange</button>
+    <button type="button" aria-current={workspace === "print" ? "step" : undefined} disabled={Boolean(busy)}
+      onClick={() => changeWorkspace("print")}>{level === "beginner" ? "2. Print" : "2. Slice and print"}</button>
+  </nav>;
+
+  return <LevelContext.Provider value={shownLevel}><div className="app" data-level={shownLevel}>
     <header className="topbar">
       <div className="brand"><span className="brand-icon" aria-hidden="true">3D</span><span>3D Studio</span></div>
       <div className="project-caption">
@@ -3133,24 +3251,25 @@ function Studio() {
           onClick={publishAssetSource}>Publish source</button>
       </div> : <>
       <nav className="workspace-nav" aria-label="Workspace">
-        <button aria-current={workspace === "create" ? "page" : undefined} disabled={Boolean(busy)}
-          onClick={() => changeWorkspace("create")}>Design</button>
-        <button aria-current={workspace === "prepare" ? "page" : undefined} disabled={Boolean(busy)}
-          onClick={() => changeWorkspace("prepare")}>Prepare</button>
-        <button aria-current={workspace === "print" ? "page" : undefined} disabled={Boolean(busy)}
-          onClick={() => changeWorkspace("print")}>Print Setup</button>
+        <button aria-current={workspace === "create" && !aiActive ? "page" : undefined} disabled={Boolean(busy)}
+          onClick={() => openStudio("design")}>Design Studio</button>
+        <button aria-current={aiActive ? "page" : undefined} disabled={Boolean(busy)}
+          onClick={() => openStudio("ai")}>AI Studio</button>
+        <button aria-current={workspace !== "create" ? "page" : undefined} disabled={Boolean(busy)}
+          onClick={() => openStudio("print")}>Print Studio</button>
       </nav>
       <div className="file-actions" aria-label="Project actions">
-        {!resinMode && <LocalPrinterPanel job={readySlice} settings={printSettings} disabled={Boolean(busy)} />}
+        <LevelPicker level={shownLevel} change={changeLevel} />
+        {workspace !== "create" && !resinMode && <LocalPrinterPanel job={readySlice} settings={printSettings} disabled={Boolean(busy)} />}
         <button disabled={Boolean(busy)} onClick={() => openOrNew("new")}>New</button>
         <button disabled={Boolean(busy)} onClick={() => openOrNew("open")}>Open</button>
         <button disabled={Boolean(busy)} onClick={() => save()}>Save</button>
         <button className="minor-action" aria-label="Save a copy" title="Save a copy" disabled={Boolean(busy)} onClick={() => save(true)}>⋯</button>
-        {workspace === "create" && <FormatDropdown label="Import" formats={designImportFormats}
+        {workspace === "create" && !aiActive && <FormatDropdown label="Import" formats={more ? designImportFormats : beginnerImports}
           disabled={Boolean(busy)} blocked={format => format !== "dabble" && totalObjects >= maxObjects}
           onChoose={format => format === "dabble" ? openOrNew("dabble") : format === "part-bundle" ? importPartBundle() : format === "svg" ? importSvg() :
             isReliefFormat(format) ? importImageRelief(format === "relief-png" ? "png" : "jpg") : isRasterFormat(format) ? importRaster(format) : format !== "pdf" && format !== "webm" && format !== "preview-png" && format !== "preview-jpg" && importModel(format)} />}
-        <FormatDropdown label="Export" formats={workspace === "create" ? designExportFormats : ["stl", "3mf"]}
+        <FormatDropdown label="Export" formats={workspace !== "create" ? ["stl", "3mf"] : more ? designExportFormats : beginnerExports}
           disabled={Boolean(busy)} blocked={format => format === "preview-png" || format === "preview-jpg" || format === "webm" ? !previewObjects.length || !!comparison :
             format === "pdf" ? !drawingObjects.length || !!comparison : format === "part-bundle" ? !selection.length || !!comparison :
             format === "svg" ? !canExportSvg : !solids.length || !!comparison}
@@ -3162,13 +3281,18 @@ function Studio() {
     </header>
 
     <main className={`workbench${workspace === "prepare" ? " prepare-workbench" : workspace === "print" ? " print-workbench" : ""}`}>
-      {resinMode ? <aside className="tools" aria-label="Resin print settings">
+      {aiActive ? <aside className="tools ai-tools" aria-label="AI Studio">
+        <AiAssistant ai={ai} busy={Boolean(busy)} editable={aiEditableSelection && selected?.name}
+          change={() => aiEditableSelection && selected && ai.start(aiEditableSelection, "Your design", { id: selected.id, name: selected.name })} />
+      </aside> : resinMode ? <aside className="tools" aria-label="Resin print settings">
+        {printSteps}
         {plateControls}
         {methodControl}
         <ResinOptions format={resinFormat} select={format => { updateResin({ format }); requestView("fit"); }} supports={resinSupports} change={supports => updateResin({ supports })} disabled={Boolean(busy)} />
         <ResinHollowControls draft={hollowDraft} change={updateHollowing} disabled={Boolean(busy)} placing={placingDrain}
           togglePlacement={() => setPlacingOn(placingDrain ? undefined : resinPlateKey)} objects={objects} />
       </aside> : workspace === "print" ? <aside className="tools" aria-label="Print settings">
+        {printSteps}
         {plateControls}
         {methodControl}
         {customEditor ? <CustomPrinterEditor profile={printSettings.customPrinter} close={() => setCustomEditor(false)}
@@ -3188,14 +3312,14 @@ function Studio() {
                   if (file) setStatus(`Exported ${file}`);
                 }
               })} />}
-        {!customEditor && printPrinter && <details className="print-resolved">
+        {more && !customEditor && printPrinter && <details className="print-resolved">
           <summary>Calibration prints</summary>
           <p className="prepare-detail">Add a test model on a separate plate. Review it before exporting or printing.</p>
           {(Object.entries(calibrationTemplates) as [CalibrationTemplate, { title: string }][]).map(([template, item]) =>
             <button type="button" key={template} disabled={Boolean(busy) || plates.length >= maxPlates || totalObjects >= maxObjects}
               onClick={() => addCalibration(template)}>{item.title}</button>)}
         </details>}
-        {!customEditor && printSettings.printer === "p1s" &&
+        {more && !customEditor && printSettings.printer === "p1s" &&
           <MaterialControls settings={printSettings} swatches={activeSwatches} change={updatePrintSettings} disabled={Boolean(busy)} />}
         {prusaRoute && prusaNames && objects.length > 0 && <fieldset className="local-color-plan" disabled={Boolean(busy)}>
           <legend>{prusaRoute.singleNozzle ? "MMU3 filament slots" : "XL tool assignment"}</legend>
@@ -3308,7 +3432,8 @@ function Studio() {
               </select>
             </label>)}
         </fieldset>}
-      </aside> : <aside className="tools" aria-label={workspace === "prepare" ? "Prepare tools" : "Design tools"}>
+      </aside> : <aside className="tools" aria-label={workspace === "prepare" ? "Arrange tools" : "Design tools"}>
+        {workspace === "prepare" && printSteps}
         {plateControls}
         {workspace === "prepare" ? <PrepareTools plate={plate} change={sizeMm => edit({ op: "plate-size", sizeMm })}
           count={objects.length} scanning={scanning} fitIssues={warningIds.size} error={fitError} retry={retry} /> : <>
@@ -3334,7 +3459,7 @@ function Studio() {
             </LessonStep>
             <button type="button" onClick={() => setLessonChoice(undefined)}>All lessons</button>
           </> : <div className="guided-lesson-step">
-            <h3>Learn the Design workspace</h3>
+            <h3>Learn Design Studio</h3>
             <div className="guided-lesson-actions">
               {modelLesson && <button type="button" onClick={() => setLessonChoice("model")}>
                 {modelLesson.step === "complete" ? "Review first model" : "Resume first model"}
@@ -3342,7 +3467,7 @@ function Studio() {
               <button type="button" disabled={!canStartModelLesson || Boolean(busy)} onClick={startModelLesson}>Create your first model</button>
               {!canStartModelLesson && <p>Start on a blank project so your practice file stays separate.</p>}
               {!canStartModelLesson && <button type="button" disabled={Boolean(busy)} onClick={() => openOrNew("new")}>New practice project</button>}
-              <button type="button" onClick={() => setLessonChoice("mounting")}>Design a mounting plate</button>
+              {more && <button type="button" onClick={() => setLessonChoice("mounting")}>Design a mounting plate</button>}
               <button type="button" onClick={() => { setMeasurementComplete(false); setLessonChoice("measure"); }}>Measure a solid</button>
             </div>
           </div>}
@@ -3368,7 +3493,7 @@ function Studio() {
           <select value={shapeCategory} onChange={event => {
             setShapeCategory(event.currentTarget.value as typeof shapeCategories[number]);
             setShapeSearch("");
-          }}>{shapeCategories.map(category => <option key={category}>{category}</option>)}</select>
+          }}>{shownCategories.map(category => <option key={category}>{category}</option>)}</select>
         </label>
         <div className="shape-grid">{visibleShapes.map(shape => <button key={shape.id} className="shape-button"
           aria-pressed={useClickPlacement ? pendingShape === shape : undefined}
@@ -3385,14 +3510,14 @@ function Studio() {
           <ShapeIcon shape={preset.members[0].primitive} colorKey={preset.id} starter /><span>{preset.name}</span>
         </button>)}</div>
         {!visibleShapes.length && !visibleParts.length && !visibleStarters.length && <p className="empty-objects" role="status">No shapes match your search.</p>}
-        <label className="design-proportions">
+        {(more || useClickPlacement) && <label className="design-proportions">
           <input type="checkbox" checked={useClickPlacement} disabled={Boolean(busy)} onChange={event => {
             setUseClickPlacement(event.currentTarget.checked);
             setPendingShape(undefined);
           }} /> Place shapes with a click
-        </label>
+        </label>}
         </>}
-        {visibleObjects.length > 0 && <div className="face-workplane-tools">
+        {(more || activeFaceWorkplane) && visibleObjects.length > 0 && <div className="face-workplane-tools">
           <button type="button" disabled={Boolean(busy)} onClick={() => beginFacePick("workplane")}>
             {activeFaceWorkplane ? "Pick another face" : "Set workplane on face"}
           </button>
@@ -3434,8 +3559,8 @@ function Studio() {
               setError("");
             }} />}
         </div>
-        {objects.length > 0 && <button className="go-prepare" disabled={Boolean(busy)} onClick={() => changeWorkspace("prepare")}>
-          Open in Prepare <span aria-hidden="true">→</span>
+        {objects.length > 0 && <button className="go-prepare" disabled={Boolean(busy)} onClick={() => openStudio("print")}>
+          Open in Print Studio <span aria-hidden="true">→</span>
         </button>}
         </>}
         <div className="objects-heading"><h2>Objects</h2><span aria-label={`${objects.length} objects`}>{objects.length}</span></div>
@@ -3448,7 +3573,7 @@ function Studio() {
             const name = bundle ? `Bundle · ${object.name}` : object.name;
             const hidden = members.every(item => item.hidden);
             const locked = members.some(item => item.locked);
-            return <li key={bundle?.id ?? object.id} className={workspace === "create" ? "object-row-with-state" : undefined}>
+            return <li key={bundle?.id ?? object.id} className={workspace === "create" && more ? "object-row-with-state" : undefined}>
               <button className="object-select" aria-pressed={selection.includes(object.id)} disabled={Boolean(busy)}
                 onClick={event => selectObject(object.id, event.shiftKey)}>
                 <span className="object-mark" aria-hidden="true" /><span title={name}>{name}</span>
@@ -3456,7 +3581,7 @@ function Studio() {
                   workspace === "create" && hidden ? "Hidden" : bundle ? `${ids.length} objects` :
                   object.role ? "Hole" : object.group?.operation === "bundle" ? "Treated bundle" : object.group ? "Group" : objectKind(object)}</small>
               </button>
-              {workspace === "create" && <div className="object-state-actions">
+              {workspace === "create" && more && <div className="object-state-actions">
                 <button type="button" disabled={Boolean(busy)} aria-label={`${hidden ? "Show" : "Hide"} ${name}`}
                   onClick={() => changeDesignObjectState(ids, "hidden", !hidden)}>{hidden ? "Show" : "Hide"}</button>
                 <button type="button" disabled={Boolean(busy)} aria-label={`${locked ? "Unlock" : "Lock"} ${name}`}
@@ -3470,7 +3595,7 @@ function Studio() {
       <section className="stage" aria-label={(resinMode ? currentResin && !placingDrain : workspace === "print" && readySlice) ? "Sliced layers" : "Build plate"}>
         {resinMode && currentResin && !placingDrain ? <ResinLayerPreview key={currentResin.id} job={currentResin} />
           : !resinMode && workspace === "print" && readySlice ? <LayerPreview key={readySlice.id} job={readySlice} /> : <>
-        <Viewport previewRef={previewRef} objects={stageObjects} meshes={stageMeshes} selected={chosen} plate={stagePlate} diameter={roundBed}
+        <Viewport previewRef={previewRef} objects={stageObjects} meshes={stageMeshes} selected={aiShown ? null : chosen} plate={stagePlate} diameter={roundBed}
           onViewChange={setCameraView} ghostId={memberOverlay?.id} warningIds={activeRepair ? undefined : warningIds} issuePoints={issuePoints} command={view} onSelect={selectObject}
           placementMode={placingShape ? activePlacementMode : undefined}
           placementStep={placementStep} onPlacement={placePendingShape}
@@ -3481,7 +3606,7 @@ function Studio() {
           faceWorkplane={workspace === "create" && !activeRuler && activePlacementMode === "workplane"
             ? activeFaceWorkplane?.plane : undefined}
           designColors={workspace === "create"} appearance={workspace === "create" ? viewAppearance : undefined}
-          selection={designSelection} boxSelect={activeBoxSelect} onBoxSelect={(ids, add) => applySelection(ids, add ? "add" : "replace")}
+          selection={aiShown ? undefined : designSelection} boxSelect={activeBoxSelect} onBoxSelect={(ids, add) => applySelection(ids, add ? "add" : "replace")}
           transformTool={editMember ? undefined : activeTransform}
           transformPattern={!editMember && (activeTransform && activeTransform !== "scale") ? handlePattern : undefined}
           onTransform={finishViewportTransform} ruler={activeRuler}
@@ -3494,7 +3619,7 @@ function Studio() {
         <div className="stage-toolbar">
           <span className="plate-tag">{activeSimplify?.preview
             ? `${activeSimplify.operation === "remesh" ? "Remesh" : "Simplify"} preview · ${activeSimplify.preview.showAfter ? "After" : "Before"}` : activeRepair ? (activeRepair.showAfter ? "Repair preview · After" : "Repair preview · Before") : project.plate.title}</span>
-          {workspace === "create" && !activeSimplify && !activeSculpt && <div className="transform-tools" role="group" aria-label="Viewport tools">
+          {workspace === "create" && !aiActive && !activeSimplify && !activeSculpt && <div className="transform-tools" role="group" aria-label="Viewport tools">
             <div className="design-edit-tools" role="group" aria-label="Object editing">
               <button type="button" title="Cut selected objects (Ctrl or Command + X)"
                 disabled={Boolean(busy) || !canEditSelection || !editableDesignSelection} onClick={() => copyDesignSelection(true)}>Cut</button>
@@ -3506,54 +3631,54 @@ function Studio() {
                 disabled={Boolean(busy) || !canEditSelection || !editableDesignSelection} onClick={deleteDesignSelection}>Delete</button>
             </div>
             {selection.length > 1 && <div className="design-edit-tools" role="group" aria-label="Selection operations">
-              <button type="button" aria-pressed={aligningSelection} disabled={Boolean(busy) || !canAlign}
+              {more && <button type="button" aria-pressed={aligningSelection} disabled={Boolean(busy) || !canAlign}
                 title="Align selected objects to a fixed reference"
-                onClick={() => setAlignmentSelection(aligningSelection ? undefined : selectionKey)}>Align</button>
-              <button type="button" disabled={Boolean(busy) || !canBundle}
-                title="Bundle objects (Ctrl or Command + B)" onClick={bundleSelection}>Bundle</button>
-              <button type="button" disabled={Boolean(busy) || !canUnbundle}
-                title="Unbundle objects (Ctrl or Command + Shift + B)" onClick={unbundleSelection}>Unbundle</button>
+                onClick={() => setAlignmentSelection(aligningSelection ? undefined : selectionKey)}>Align</button>}
+              {more && <button type="button" disabled={Boolean(busy) || !canBundle}
+                title="Bundle objects (Ctrl or Command + B)" onClick={bundleSelection}>Bundle</button>}
+              {more && <button type="button" disabled={Boolean(busy) || !canUnbundle}
+                title="Unbundle objects (Ctrl or Command + Shift + B)" onClick={unbundleSelection}>Unbundle</button>}
               <button type="button" disabled={Boolean(busy) || !canGroup}
-                title="Add selected solids and groups and subtract selected holes" onClick={() => createGroup("union")}>Add</button>
-              <button type="button" disabled={Boolean(busy) || !twoSelectedSolids}
-                title="Divide two solids into shared and separate regions" onClick={divideSelection}>Divide</button>
-              <button type="button" disabled={Boolean(busy) || !canIntersect}
-                title="Keep the shared volume as an editable group" onClick={() => createGroup("intersection")}>Intersect</button>
-              {canMeasureClearance && <button type="button" aria-pressed={Boolean(activeClearance)}
+                title="Add selected solids and groups and subtract selected holes" onClick={() => createGroup("union")}>{more ? "Add" : "Join together"}</button>
+              {more && <button type="button" disabled={Boolean(busy) || !twoSelectedSolids}
+                title="Divide two solids into shared and separate regions" onClick={divideSelection}>Divide</button>}
+              {more && <button type="button" disabled={Boolean(busy) || !canIntersect}
+                title="Keep the shared volume as an editable group" onClick={() => createGroup("intersection")}>Intersect</button>}
+              {all && canMeasureClearance && <button type="button" aria-pressed={Boolean(activeClearance)}
                 disabled={Boolean(busy || placingShape)} onClick={toggleClearance}>Clearance</button>}
             </div>}
-            {explodedPartCount(previewObjects) > 1 && <button type="button" disabled={Boolean(busy || comparison)}
+            {all && explodedPartCount(previewObjects) > 1 && <button type="button" disabled={Boolean(busy || comparison)}
               onClick={openExplodedView}>Exploded view</button>}
-            {previewObjects.length > 0 && <button type="button" disabled={Boolean(busy || comparison)} onClick={openTurntable}>Turntable</button>}
-            {previewObjects.length > 0 && <button type="button" disabled={Boolean(busy || comparison)}
+            {all && previewObjects.length > 0 && <button type="button" disabled={Boolean(busy || comparison)} onClick={openTurntable}>Turntable</button>}
+            {all && previewObjects.length > 0 && <button type="button" disabled={Boolean(busy || comparison)}
               onClick={() => setAnimationOpen(true)}>Animation</button>}
-            {movableCount > 0 && canEditSelection && <button type="button" disabled={Boolean(busy || placingShape)}
+            {more && movableCount > 0 && canEditSelection && <button type="button" disabled={Boolean(busy || placingShape)}
               onClick={() => setPacking({})}>Pack parts</button>}
             {visibleObjects.length > 0 && <button type="button" aria-pressed={pickingDescribedFace}
               disabled={Boolean(busy || placingShape)}
               onClick={() => pickingDescribedFace ? setFacePick(undefined) : beginFacePick("describe")}>Point and describe</button>}
-            <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects} onClick={() => beginSketch()}>Sketch</button>
-            {visibleObjects.some(object => !object.role) && <button type="button" aria-pressed={pickingSketchFace}
+            {more && <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects} onClick={() => beginSketch()}>Sketch</button>}
+            {(more || mountingLesson) && visibleObjects.some(object => !object.role) && <button type="button" aria-pressed={pickingSketchFace}
               disabled={Boolean(busy) || totalObjects >= maxObjects}
               onClick={() => pickingSketchFace ? setFacePick(undefined) : beginFacePick("face-sketch")}>Sketch on face</button>}
-            <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects}
-              onClick={() => beginSketch(undefined, false, true)}>Freehand</button>
-            <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects} onClick={() => beginRevolve()}>Revolve</button>
-            <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects} onClick={() => beginSweep()}>Sweep</button>
-            <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects} onClick={() => beginLoft()}>Loft</button>
-            {selected && !selected.hidden && !selected.role && selection.length === 1 && <button type="button" aria-pressed={inspecting}
+            {more && <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects}
+              onClick={() => beginSketch(undefined, false, true)}>Freehand</button>}
+            {more && <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects} onClick={() => beginRevolve()}>Revolve</button>}
+            {all && <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects} onClick={() => beginSweep()}>Sweep</button>}
+            {all && <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects} onClick={() => beginLoft()}>Loft</button>}
+            {(more || inspecting || lessonChoice === "measure") && selected && !selected.hidden && !selected.role && selection.length === 1 && <button type="button" aria-pressed={inspecting}
               disabled={Boolean(busy || placingShape)} onClick={toggleInspection}>Inspect</button>}
             {selected && editableDesignSelection && !selected.role && selection.length === 1 && <button type="button" aria-pressed={pickingFlatFace}
-              disabled={Boolean(busy || placingShape)} onClick={() => pickingFlatFace ? setFacePick(undefined) : beginFacePick("lay-flat")}>Lay flat by face</button>}
-            {selected && !selected.hidden && !selected.role && selection.length === 1 && <button type="button" aria-pressed={facePick === "thickness"}
+              disabled={Boolean(busy || placingShape)} onClick={() => pickingFlatFace ? setFacePick(undefined) : beginFacePick("lay-flat")}>{more ? "Lay flat by face" : "Lay flat"}</button>}
+            {more && selected && !selected.hidden && !selected.role && selection.length === 1 && <button type="button" aria-pressed={facePick === "thickness"}
               disabled={Boolean(busy || placingShape)} onClick={() => facePick === "thickness" ? setFacePick(undefined) : beginFacePick("thickness")}>Wall thickness</button>}
-            {selected && !selected.hidden && !selected.role && selection.length === 1 && <button type="button"
+            {all && selected && !selected.hidden && !selected.role && selection.length === 1 && <button type="button"
               aria-pressed={Boolean(activeWallMap)} disabled={Boolean(busy || placingShape)} onClick={toggleWallMap}>Thickness map</button>}
-            {canSculpt && <button type="button" disabled={Boolean(busy || placingShape)}
+            {all && canSculpt && <button type="button" disabled={Boolean(busy || placingShape)}
               onClick={beginSculpt}>Sculpt</button>}
             <button type="button" aria-pressed={Boolean(activeRuler)} disabled={Boolean(busy || placingShape)}
               title="Measure between two points (U)" onClick={toggleRuler}>Ruler</button>
-            {visibleObjects.length > 0 && !inspecting && <button type="button" aria-pressed={activeBoxSelect} disabled={Boolean(busy || placingShape)}
+            {more && visibleObjects.length > 0 && !inspecting && <button type="button" aria-pressed={activeBoxSelect} disabled={Boolean(busy || placingShape)}
               onClick={() => { cancelNotePlacement(); setFacePick(undefined); setRuler(false); setBoxSelect(previous => !previous); setTransformTool(undefined); }}>Box select</button>}
             {selected && editableDesignSelection && !inspecting && (Object.keys(transformLabels) as TransformTool[]).map(tool => <button type="button" key={tool}
               aria-pressed={activeTransform === tool} disabled={Boolean(busy || placingShape || (tool !== "scale" && patternHandleBlocked))}
@@ -3692,7 +3817,7 @@ function Studio() {
         {pickingFlatFace && <div role="status" className="plate-tag face-pick-hint">
           Click the face to place on the build plate. Press Esc to cancel.
         </div>}
-        {!visibleObjects.length && !placingShape && !activeRuler && <div className="stage-guide">
+        {!visibleObjects.length && !aiActive && !placingShape && !activeRuler && <div className="stage-guide">
           <strong>{objects.length ? "All objects hidden" : "Start with a shape"}</strong>
           <span>{objects.length ? "Use Show in the object list to reveal a shape." : "Choose a shape from the library, or import a model you already have."}</span>
         </div>}
@@ -3723,15 +3848,17 @@ function Studio() {
         </>}
       </section>
 
-      {resinMode ? <aside className="properties" aria-label="Resin print review">
+      {aiActive ? <aside className="properties" aria-label="AI design">
+        <AiDesign ai={ai} busy={Boolean(busy)} accept={acceptAi} />
+      </aside> : resinMode ? <aside className="properties" aria-label="Resin print review">
         <ResinReview format={resinFormat} engine={resinEngine} issue={resinIssue} checking={checkingResinFit} slicing={!!resinJob}
-          job={placingDrain ? undefined : currentResin} disabled={!!busy} prepare={prepareForResin} slice={sliceResin} cancel={cancelResin} save={saveResin}
+          job={placingDrain ? undefined : currentResin} disabled={!!busy} prepare={prepareForResin} slice={sliceResin} cancel={cancelResin} save={saveResin} projectId={project.id}
           configure={() => void perform("Locating PrusaSlicer…", async () => setResinEngine({ format: resinFormat, status: await window.studio.chooseResinEngine(resinFormat) }))} />
       </aside> : workspace === "print" ? <aside className="properties" aria-label="Print review">
         <PrintReview engine={engine} preparing={checkingPrintFit} issue={customEditor ? "Apply or cancel your printer profile changes before slicing." : checkIssue} summarizing={!!sliceJob}
           busy={!!busy} hasObjects={!!objects.length} job={readySlice} displayModel={fitIssue} settings={printSettings}
           check={refreshEngine} configure={configureSlicer} usePlate={prepareForPrinter}
-          slice={() => sliceCurrent()} sliceForBambu={() => sliceCurrent(true)} cancel={cancelPrint} save={savePrint} handoff={sendToBambu} />
+          projectId={project.id} slice={() => sliceCurrent()} sliceForBambu={() => sliceCurrent(true)} cancel={cancelPrint} save={savePrint} handoff={sendToBambu} />
       </aside> : <aside className="properties" aria-label={workspace === "prepare" ? "Model checks" : "Object properties"} inert={Boolean(busy)}>
         {workspace === "prepare" ? <>
           <div className="panel-kicker">Model checks</div>
@@ -3773,7 +3900,7 @@ function Studio() {
           {onlyBundle && <ul aria-label="Bundle members">{groupSelection.map(object => <li key={object.id}>{object.name}</li>)}</ul>}
           {hasBundleSelection && <p>Unbundle to align objects or use Add, Divide, and Intersect.</p>}
           {editableDesignSelection && !hasBundleSelection && !canGroup && <p>Add uses 2 to 32 objects, including a solid or group. Groups can nest up to 8 levels.</p>}
-          {editableDesignSelection && !hasBundleSelection && !twoSelectedSolids && <p>Divide and Intersect use two solids.</p>}
+          {more && editableDesignSelection && !hasBundleSelection && !twoSelectedSolids && <p>Divide and Intersect use two solids.</p>}
           <button type="button" onClick={() => applySelection([], "replace")}>Clear selection</button>
         </div> : selected && !editableDesignSelection ? <div className="no-selection">
           <h2>{selected.name}</h2>
@@ -3835,11 +3962,15 @@ function Studio() {
             {member ? <button type="button" disabled={Boolean(busy)} onClick={() => setEditingMember(undefined)}>Done editing member</button>
               : <button type="button" disabled={Boolean(busy)} onClick={ungroup}>{selected.linkedPattern ? "Unlink copies" : selected.group?.operation === "bundle" ? "Unbundle" : "Ungroup"}</button>}
           </fieldset>}
+          {aiEditableSelection && !editMember && <button type="button" disabled={Boolean(busy)} onClick={() => {
+            openStudio("ai");
+            ai.start(aiEditableSelection, "Your design", { id: selected.id, name: selected.name });
+          }}>Change with AI</button>}
           {canDescribePath(memberPath) && !hasBundleSelection && <button type="button" disabled={Boolean(busy)}
             onClick={() => beginDescribe(memberPath)}>Describe selected edit</button>}
-          {!selected.componentLink && !selected.group && !selected.role && !editMember && totalObjects + 2 <= maxObjects &&
+          {more && !selected.componentLink && !selected.group && !selected.role && !editMember && totalObjects + 2 <= maxObjects &&
             <button type="button" disabled={Boolean(busy)} onClick={() => setLinkedPatternEditor(selected)}>Create linked pattern</button>}
-          {canSculpt && <fieldset className="group-tools">
+          {all && canSculpt && <fieldset className="group-tools">
             <legend>Face and shell editing</legend>
             <button type="button" aria-pressed={choosingMeshFace} disabled={Boolean(busy)} onClick={() => beginFacePick("mesh-face")}>Select face</button>
             {canBrushFaces && <button type="button" aria-pressed={Boolean(brushingFaces)} disabled={Boolean(busy)}
@@ -3856,10 +3987,10 @@ function Studio() {
             {savedSurfaceShell && <button type="button" disabled={Boolean(busy) || Boolean(activeShellPlacement)}
               onClick={() => beginShellPositionEdit()}>Edit opening positions</button>}
           </fieldset>}
-          {canSculpt && <button type="button" disabled={Boolean(busy)} onClick={beginMeshPattern}>
+          {all && canSculpt && <button type="button" disabled={Boolean(busy)} onClick={beginMeshPattern}>
             {selected.source.kind === "mesh" && selected.source.meshPattern ? "Edit lattice or perforations" : "Lattice and perforations"}
           </button>}
-          {selectedMesh && !selected.group && selected.role !== "hole" && <fieldset className="group-tools">
+          {all && selectedMesh && !selected.group && selected.role !== "hole" && <fieldset className="group-tools">
             <legend>Mesh editing</legend>
             <button type="button" disabled={Boolean(busy)} onClick={() => beginSimplify("simplify")}>Simplify mesh</button>
             <button type="button" disabled={Boolean(busy)} onClick={() => beginSimplify("remesh")}>Remesh</button>
@@ -3900,7 +4031,8 @@ function Studio() {
               repeatDuplicate: duplicateStep ? () => duplicateSelection("repeat") : undefined, place: placeSelection,
               references: visibleObjects.filter(object => object.id !== selected.id), align: alignSelection }} />}
         </> : <div className="no-selection">
-          <h2>No object selected</h2><p>Select an object to enter exact dimensions, move it or rotate it.</p>
+          <h2>{more ? "No object selected" : "Nothing picked yet"}</h2><p>{more ? "Select an object to enter exact dimensions, move it or rotate it."
+            : "Click a shape to change its size, move it or turn it. To join shapes, click one, then hold Shift and click the others."}</p>
           <div className="plate-details"><strong>Build plate</strong><span>{plate.map(value => units.format(value)).join(" × ")} mm</span></div>
         </div>}
         </>}
@@ -3961,6 +4093,8 @@ function Studio() {
     {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error">×</button></div>}
     {importNotice && <div className="error-banner import-notice" role="status"><span>{importNotice}</span>
       <button onClick={() => setImportNotice("")} aria-label="Dismiss import notice">×</button></div>}
+    {!level && recovery.ready && <WelcomeDialog choose={changeLevel} />}
+    {recovery.info && !recovery.ready && <RecoveryDialog info={recovery.info} busy={Boolean(busy)} restore={restoreWork} discard={discardWork} />}
     <footer className="statusbar">
       <span role="status" className={busy ? "working" : ""}><span aria-hidden="true" />{busy ?? status}</span>
       <span>Millimetres <span className="divider">/</span> Drag to orbit · Scroll to zoom</span>
@@ -3970,7 +4104,7 @@ function Studio() {
       <div className="dialog-buttons"><button autoFocus onClick={() => setIntent(null)}>Keep editing</button>
         <button className="primary" onClick={() => { const next = intent; setIntent(null); if (next) openOrNew(next, true); }}>Discard changes</button></div>
     </dialog>
-  </div>;
+  </div></LevelContext.Provider>;
 }
 
-createRoot(document.getElementById("root")!).render(<Studio />);
+createRoot(document.getElementById("root")!).render(<ErrorScreen><Studio /></ErrorScreen>);

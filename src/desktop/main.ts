@@ -2,7 +2,7 @@ import { isTurntableWebM } from "../interchange/turntable-video";
 import { NetworkPrinter } from "./network-printer";
 import { networkNames, type NetworkPairing } from "../printer/network";
 import { isPrusaModel, prusaVersion } from "../print/prusa-routes";
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, session, shell, type IpcMainInvokeEvent } from "electron";
 import { randomUUID } from "node:crypto";
 import { basename, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,6 +10,10 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { maxModelBytes, type Project } from "../create/design";
 import { archiveLimit } from "../library/zip";
 import { Slicer } from "./slicer";
+import { RecoveryStore } from "./recovery";
+import { AiService } from "./ai-service";
+import { aiProviders, type AiImage, type AiProviderId } from "../ai/providers";
+import type { AiSetup } from "../ai/api";
 import { ResinSlicer } from "./resin-slicer";
 import { isResinFormat, resinProfiles, type ResinRequest } from "../print/resin";
 import { FilamentLibrary } from './filament-library';
@@ -52,12 +56,16 @@ let dirty = false;
 let confirmingClose = false;
 let slicer: Slicer;
 let resin: ResinSlicer;
+let recovery: RecoveryStore;
+let ai: AiService;
+let lastCrash = 0;
 const localPrinter = new BambuLocal();
 const networkPrinter = new NetworkPrinter();
 let printWorkspace: string | undefined;
 let printCleanup: Promise<void> | undefined;
 async function cleanupPrint() {
-  await Promise.all([slicer?.close(), resin?.close()]);
+  ai?.close();
+  await Promise.all([slicer?.close(), resin?.close(), recovery?.settled()]);
   if (printWorkspace) await rm(printWorkspace, { recursive: true, force: true }).catch(() => undefined);
 }
 type FileState = { path: string; hash: string; id: string; revision: number };
@@ -113,7 +121,16 @@ async function possibleHash(path: string) {
   return hashFile(path);
 }
 
-app.whenReady().then(async () => {
+// Two copies of the app would overwrite each other's settings and recovery copy.
+const firstInstance = app.requestSingleInstanceLock();
+if (!firstInstance) app.quit();
+app.on("second-instance", () => {
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.focus();
+});
+
+if (firstInstance) app.whenReady().then(async () => {
   // Discovers an engine from the current install; each slice runs in a private directory.
   printWorkspace = await mkdtemp(join(app.getPath("temp"), "3d-studio-orca-"));
   // The externally staged profiles live on disk outside the bundled app.asar.
@@ -124,6 +141,17 @@ app.whenReady().then(async () => {
     preferences: join(app.getPath("userData"), "orca-paths.json") });
   resin = new ResinSlicer({ workspace: printWorkspace, worker: join(dist(), "slice-worker.cjs"),
     engine: () => slicer.prusaAppPath() });
+  recovery = new RecoveryStore(join(app.getPath("userData"), "recovery"), {
+    encode: project => archiveJob(worker(), { kind: "save", project, appVersion: app.getVersion() }),
+    decode: bytes => archiveJob(worker(), { kind: "open", bytes }),
+  });
+  ai = new AiService(join(app.getPath("userData"), "ai-services.json"), {
+    // Linux without a password store would only disguise the key, so it is not written there.
+    available: async () => await safeStorage.isAsyncEncryptionAvailable() &&
+      (process.platform !== "linux" || !["basic_text", "unknown"].includes(safeStorage.getSelectedStorageBackend())),
+    seal: text => safeStorage.encryptStringAsync(text),
+    open: async data => (await safeStorage.decryptStringAsync(data)).result,
+  }, (url, init) => net.fetch(url, init));
   protocol.handle("studio", async request => {
     const url = new URL(request.url);
     if (request.method !== "GET" || url.host !== "app" || !resources.has(url.pathname)) {
@@ -407,7 +435,7 @@ app.whenReady().then(async () => {
     const profile = status.customPrinter?.name ?? printers[status.printer].label;
     const decision = await dialog.showMessageBox(currentWindow(), {
       type: "question", title: "Verify printer connection", message: `Connect to ${status.device}?`,
-      detail: `${networkNames[status.protocol]} · ${status.address}\n${profile} · 0.4 mm nozzle\n\nConfirm that this server controls the printer selected in Print Setup.`,
+      detail: `${networkNames[status.protocol]} · ${status.address}\n${profile} · 0.4 mm nozzle\n\nConfirm that this server controls the printer selected in Print Studio.`,
       buttons: ["Cancel", "Connect for this session"], defaultId: 0, cancelId: 0,
     });
     return decision.response === 1;
@@ -478,6 +506,26 @@ app.whenReady().then(async () => {
     },
     open: link => shell.openExternal(link),
   }));
+  direct("studio:ai-settings", () => ai.settings());
+  direct("studio:ai-connect", (setup: AiSetup) => ai.connect(setup));
+  direct("studio:ai-choose", (provider: unknown, model: unknown) => ai.choose(provider, model));
+  direct("studio:ai-forget", (provider: unknown) => ai.forget(provider));
+  direct("studio:ai-key-page", async (provider: AiProviderId) => {
+    const page = Object.hasOwn(aiProviders, provider) ? aiProviders[provider].keyPage : undefined;
+    if (page) await shell.openExternal(page);
+  });
+  direct("studio:ai-ask", (request: { id: string; instructions: string; text: string; image?: AiImage }) => ai.ask(request));
+  direct("studio:ai-cancel", (id: unknown) => ai.cancel(id));
+  direct("studio:recovery-pending", () => recovery.pending());
+  direct("studio:recovery-restore", () => recovery.restore());
+  direct("studio:recovery-clear", () => recovery.clear());
+  direct("studio:recovery-save", (project: Project, fileName?: string) => {
+    if (!project || typeof project.title !== "string") throw new Error("The project is incomplete.");
+    // Writes chosen settings (level, prices) to disk too, so a crash does not undo them.
+    currentWindow().webContents.session.flushStorageData();
+    return recovery.save(project, typeof fileName === "string" ? fileName : undefined);
+  });
+  direct("studio:reload", () => { recovery.reopen(); currentWindow().webContents.reload(); });
   ipcMain.on("studio:dirty", (event, pending: unknown) => {
     if (authorized(event) && typeof pending === "boolean") dirty = pending;
   });
@@ -500,6 +548,19 @@ function createWindow() {
       contextIsolation: true, sandbox: true, webSecurity: true, spellcheck: false },
   });
   window.webContents.on("will-navigate", event => event.preventDefault());
+  window.webContents.on("render-process-gone", (_event, details) => {
+    if (details.reason === "clean-exit" || !window || window.isDestroyed()) return;
+    dirty = false;
+    recovery.reopen();
+    const repeated = Date.now() - lastCrash < 60_000;
+    lastCrash = Date.now();
+    if (!repeated) { window.webContents.reload(); return; }
+    void dialog.showMessageBox(window, { type: "error", message: "3D Studio keeps stopping",
+      detail: "Your last automatic copy is safe. Try opening the app again, or restart your computer.",
+      buttons: ["Try again", "Close 3D Studio"], defaultId: 0, cancelId: 1 }).then(({ response }) => {
+        if (response === 0) window?.webContents.reload(); else window?.close();
+      });
+  });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.once("ready-to-show", () => window?.show());
   window.on("close", event => {
@@ -514,6 +575,6 @@ function createWindow() {
         if (response === 1) { dirty = false; window?.close(); }
       }, () => { confirmingClose = false; });
   });
-  window.on("closed", () => { localPrinter.close(); networkPrinter.close(); window = null; files.clear(); dirty = false; void slicer.close(); void resin.close(); });
+  window.on("closed", () => { localPrinter.close(); networkPrinter.close(); ai.close(); void recovery.closeSession(); window = null; files.clear(); dirty = false; void slicer.close(); void resin.close(); });
   void window.loadURL(page);
 }

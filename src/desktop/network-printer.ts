@@ -18,7 +18,7 @@ function checkDevice(pairing: Pick<NetworkPairing, "protocol" | "settings">, dev
   if (!device.bounds || !device.single || device.nozzleSize !== 0.4 ||
       device.bounds.some((limit, axis) => limit < printer.bounds[axis] || limit > printer.bounds[axis] + 2) ||
       (pairing.protocol === "moonraker" && pairing.settings.printer === "voron24" && !device.successfulMacros)) {
-    throw new Error("The server’s build volume, nozzle configuration, or required start/end macros differ from the Print Setup profile.");
+    throw new Error("The server’s build volume, nozzle configuration, or required start/end macros differ from the Print Studio profile.");
   }
 }
 
@@ -46,7 +46,7 @@ export class NetworkPrinter {
       throw new Error("Enter a valid printer address and API key.");
     }
     validatePrintSettings(pairing.settings);
-    if (!networkProfileSupported(pairing.protocol, pairing.settings)) throw new Error("Choose a compatible printer in Print Setup first.");
+    if (!networkProfileSupported(pairing.protocol, pairing.settings)) throw new Error("Choose a compatible printer in Print Studio first.");
     const base = printerAddress(pairing.address);
     const manual = pairing.snapshot ? cameraAddress(pairing.snapshot, base) : undefined;
     if (pairing.snapshot && !manual) throw new Error("Enter a snapshot URL on the same printer server.");
