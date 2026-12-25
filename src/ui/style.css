@@ -172,6 +172,7 @@ dialog { border: 1px solid #c5c5c5; border-radius: 13px; background: var(--paper
 dialog::backdrop { background: #35353580; }
 dialog h2 { font-size: 21px; letter-spacing: -.04em; }
 dialog p { margin: 7px 0 18px; font-size: 13px; color: var(--muted); }
+.describe-edit textarea { display: block; width: 100%; min-height: 5rem; resize: vertical; padding: 8px; font: inherit; }
 .dialog-buttons { display: flex; gap: 7px; justify-content: flex-end; }
 @media (max-width: 920px) {
   .topbar { grid-template-columns: 137px minmax(105px, 1fr) auto; padding-inline: 13px; gap: 8px; }

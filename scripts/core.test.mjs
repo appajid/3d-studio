@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { unzipSync, zipSync } from "fflate";
 
 const source = [
-  "./src/create/precision.ts", "./src/create/measurement.ts", "./src/ui/viewport-ruler.ts", "./src/ui/viewport-projection.ts", "./src/create/design-quantity.ts", "./src/create/workplane.ts", "./src/create/face-workplane.ts", "./src/create/pattern.ts", "./src/create/viewport-transform.ts", "./src/ui/viewport-handles.ts", "./src/ui/viewport-selection.ts", "./src/create/selection.ts", "./src/prepare/plate.ts", "./src/print/resin-hollowing.ts", "./src/print/resin-placements.ts", "./src/create/design.ts", "./src/create/history.ts", "./src/geometry/mesh.ts", "./src/geometry/topology.ts",
+  "./src/create/describe-edit.ts", "./src/create/precision.ts", "./src/create/measurement.ts", "./src/ui/viewport-ruler.ts", "./src/ui/viewport-projection.ts", "./src/create/design-quantity.ts", "./src/create/workplane.ts", "./src/create/face-workplane.ts", "./src/create/pattern.ts", "./src/create/viewport-transform.ts", "./src/ui/viewport-handles.ts", "./src/ui/viewport-selection.ts", "./src/create/selection.ts", "./src/prepare/plate.ts", "./src/print/resin-hollowing.ts", "./src/print/resin-placements.ts", "./src/create/design.ts", "./src/create/history.ts", "./src/geometry/mesh.ts", "./src/geometry/topology.ts",
   "./src/print/setup.ts", "./src/print/custom-printer.ts", "./src/library/project.ts", "./src/interchange/drawing-sheet.ts", "./src/library/zip.ts", "./src/desktop/files.ts", "./src/interchange/three-mf.ts",
 ].map(path => `export * from ${JSON.stringify(path)};`).join("\n");
 const viewportClasses = 'export { BoxGeometry, Mesh, Object3D, PerspectiveCamera, Scene } from "three";';
@@ -1263,4 +1263,37 @@ test("desktop IPC saves, reopens, imports and exports via the file service", asy
       sender: webContents, senderFrame: { url: frame.url },
     }), /verified/);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("point-and-describe picks a nested hole and previews exact local edits without mutating stock", () => {
+  const project = fixture();
+  const stock = api.createPrimitive("box", project, objectId);
+  const hole = {
+    ...stock, id: randomUUID(), name: "Through cut", role: "hole",
+    source: { kind: "extrusion", sketch: { outline: { kind: "circle", diameter: 8 }, cutouts: [], depth: 5, centered: true } },
+    transform: { translationMm: [95, 110, 2.5], scale: [1, 1, 1], rotation: [1, 0, 0, 0] },
+  };
+  const second = { ...hole, id: randomUUID(), transform: { ...hole.transform, translationMm: [125, 110, 2.5] } };
+  const center = [110, 110, 2.5];
+  const transform = { ...stock.transform, translationMm: center };
+  const nested = { ...stock, id: randomUUID(), transform, group: { centerMm: center, members: [stock, hole] } };
+  const root = { ...stock, id: randomUUID(), transform, group: { centerMm: center, members: [nested, second] } };
+
+  assert.deepEqual(api.pickDescribedHole(root, [99, 110, 5]).map(object => object.id), [root.id, nested.id, hole.id]);
+  assert.equal(api.pickDescribedHole(root, [121, 110, 5]).at(-1).id, second.id);
+  assert.equal(api.pickDescribedHole(root, [110, 110, 5]), undefined);
+  assert.equal(api.pickDescribedHole({ ...root, locked: true }, [99, 110, 5]), undefined);
+
+  const draft = api.describeEdit(hole, center, api.describeExample);
+  assert.deepEqual(draft.diameter, { before: 8, after: 5 });
+  assert.deepEqual(draft.movement, { before: [95, 110, 2.5], after: [98, 110, 2.5] });
+  assert.equal(draft.object.source.sketch.depth, 5);
+  assert.equal(draft.object.role, "hole");
+  assert.equal(hole.source.sketch.outline.diameter, 8);
+  assert.deepEqual(api.describeEdit(second, center, "Move 3 mm toward the centre").movement.after, [122, 110, 2.5]);
+  assert.deepEqual(api.describeEdit(hole, center, "Move .3 cm along -X and set diameter to 5 mm").movement.after, [92, 110, 2.5]);
+  assert.throws(() => api.describeEdit(hole, center, "Move 2 mm along Z"), /sketch plane/);
+  assert.throws(() => api.describeEdit(hole, center, "Move 30 mm toward the center"), /past the group center/);
+  assert.throws(() => api.describeEdit(hole, center, "Move it a little"), /Include mm/);
+  assert.throws(() => api.describeEdit(hole, center, "Make this 5 mm in diameter and delete the rest"), /Include mm/);
 });

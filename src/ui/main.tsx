@@ -81,6 +81,8 @@ import { PartEditor } from "./part-editor";
 import { defaultPart, isPart, matchingNut, partCatalog, partDimensions, type Part, type PartKind } from "../create/parts";
 import { SketchEditor } from "./sketch-editor";
 import { FaceSketchEditor, type FaceSketchTool } from "./face-sketch-editor";
+import { canDescribePath, pickDescribedHole, type DescribedEdit } from "../create/describe-edit";
+import { DescribeEditDialog } from "./describe-edit-dialog";
 import { faceSketchPlacement, faceSketchProfile, faceSketchReference, type FaceSketchReference } from "../create/face-sketch";
 import { designImportFormats, designExportFormats, exchangeLabels, isReliefFormat, type MeshFormat } from "../interchange/formats";
 import { DrawingSheetDialog } from "./drawing-sheet-dialog";
@@ -192,6 +194,9 @@ function Studio() {
   const [partEditor, setPartEditor] = useState<{ part: Part; target?: ObjectNode; member?: boolean; placeBeside?: ObjectNode }>();
   const [reliefImport, setReliefImport] = useState<{ name: string; image: ReliefImage; failure?: string }>();
   const [artworkImport, setArtworkImport] = useState<{ name: string; format: "SVG" | "PNG" | "JPG"; profiles: SvgProfiles; placement?: Point2 }>();
+  const [describing, setDescribing] = useState<{
+    path: ObjectNode[]; revision: typeof history.current; failure?: string;
+  }>();
   const [faceSketch, setFaceSketch] = useState<{ target: ObjectNode; plane: FaceWorkplane; reference: FaceSketchReference }>();
   const [sketchEditor, setSketchEditor] = useState<{ sketch: Sketch; target?: ObjectNode; member?: boolean; placement?: PlacementTarget; plane: string }>();
   const [editingMember, setEditingMember] = useState<{ groupId: string; path: string[] }>();
@@ -239,7 +244,7 @@ function Studio() {
   const [designPlacementMode, setDesignPlacementMode] = useState<PlacementMode>("workplane");
   const [placementStep, setPlacementStep] = useState<PlacementStep>(1);
   const [pendingShape, setPendingShape] = useState<ShapePreset>();
-  const [facePick, setFacePick] = useState<"workplane" | "face-sketch" | "lay-flat" | "thickness" | "thickness-map" | "mesh-face" | "surface-shell-opening" | "edit-shell-positions" | "mesh-brush">();
+  const [facePick, setFacePick] = useState<"workplane" | "face-sketch" | "lay-flat" | "thickness" | "thickness-map" | "mesh-face" | "surface-shell-opening" | "edit-shell-positions" | "mesh-brush" | "describe">();
   const [clearance, setClearance] = useState<{ objects: ObjectNode[]; reading: ClearanceReading }>();
   const [minimumClearance, setMinimumClearance] = useState(0.5);
   const [wallMap, setWallMap] = useState<{ object: ObjectNode; map: WallThicknessMap }>();
@@ -439,6 +444,7 @@ function Studio() {
   const designSelection = workspace === "create" && !busy ? selection : undefined;
   const activeFaceWorkplane = faceWorkplane && visibleObjects.includes(faceWorkplane.anchor) ? faceWorkplane : undefined;
   const pickingWorkplane = Boolean(designSelection && facePick === "workplane");
+  const pickingDescribedFace = workspace === "create" && facePick === "describe";
   const pickingSketchFace = Boolean(designSelection && facePick === "face-sketch");
   const pickingFlatFace = Boolean(designSelection?.length === 1 && editableDesignSelection && facePick === "lay-flat");
   const activeWallMap = facePick === "thickness-map" && workspace === "create" && selection.length === 1 &&
@@ -488,7 +494,7 @@ function Studio() {
       !choosingMeshFace && !choosingSurfaceShellOpening && !activeShellPlacement && !activeSculpt && !inspecting
     ? meshFaceSelectionHighlight(selected, selectedMesh, brushedFaces) : undefined,
   [workspace, selected, selectedMesh, brushedFaces, choosingMeshFace, choosingSurfaceShellOpening, activeShellPlacement, activeSculpt, inspecting]);
-  const pickingFace = pickingWorkplane || pickingSketchFace || pickingFlatFace || Boolean(designSelection && (probingThickness || choosingMeshFace || choosingSurfaceShellOpening || activeShellPlacement));
+  const pickingFace = pickingWorkplane || pickingDescribedFace || pickingSketchFace || pickingFlatFace || Boolean(designSelection && (probingThickness || choosingMeshFace || choosingSurfaceShellOpening || activeShellPlacement));
   const pickingNote = designSelection ? notePick : undefined;
   const canUseRuler = !brushingFaces && !activeSculpt && !inspecting && designSelection !== undefined && !pendingShape && !pickingFace && !pickingNote;
   const activeRuler = useMemo(() => canUseRuler && ruler
@@ -1204,7 +1210,7 @@ function Studio() {
     cancelNote();
   }
   function beginFacePick(mode: NonNullable<typeof facePick>) {
-    if (busyRef.current || (mode !== "workplane" && mode !== "face-sketch" && (!selected || selected.role === "hole" || selection.length !== 1))) return;
+    if (busyRef.current || (mode !== "workplane" && mode !== "face-sketch" && mode !== "describe" && (!selected || selected.role === "hole" || selection.length !== 1))) return;
     if (mode !== "workplane") setEditingMember(undefined);
     setMeshFace(undefined);
     setSurfaceShellPicks(undefined);
@@ -1219,7 +1225,33 @@ function Studio() {
     setTransformTool(undefined);
     setError("");
     setFacePick(mode);
+    if (mode === "describe") setStatus("Click a part, or click the rim or wall of an editable circular hole.");
   }
+
+  function beginDescribe(path: ObjectNode[]) {
+    if (!canDescribePath(path) || busyRef.current) return;
+    setFacePick(undefined);
+    setError("");
+    setChosen(path[0].id);
+    setEditingMember(path.length > 1 ? { groupId: path[0].id, path: path.slice(1).map(object => object.id) } : undefined);
+    setDescribing({ path, revision: history.current });
+  }
+
+  function applyDescribed(draft: DescribedEdit) {
+    if (!describing || busyRef.current || describing.revision !== history.current || workspace !== "create") return;
+    const { path } = describing;
+    const parent = groupPathOnPlate(path).at(-2);
+    void perform("Applying the described edit…", async () => {
+      if (parent) await rebuildEditedMember(memberInGroup(parent, draft.object), false, [], {}, path);
+      else {
+        requireMemberTransform(draft.object);
+        edit({ op: "update", object: draft.object });
+        setStatus(`Updated ${draft.object.name}`);
+      }
+      setDescribing(undefined);
+    }, failure => setDescribing(previous => previous && { ...previous, failure }));
+  }
+
   function toggleClearance() {
     if (activeClearance) { setClearance(undefined); return; }
     if (!canMeasureClearance || busyRef.current) return;
@@ -1248,6 +1280,21 @@ function Studio() {
   }
   function receiveFace(pick: FaceWorkplanePick | null) {
     if (busyRef.current || !pickingFace) return;
+    if (pickingDescribedFace) {
+      const root = pick && objects.find(object => object.id === pick.id);
+      if (!pick || !root || !canDescribePath([root])) {
+        setError("Click a visible, unlocked part or the rim of an editable hole.");
+        return;
+      }
+      const path = pickDescribedHole(root, pick.plane.origin);
+      if (root.group && !path) {
+        setError("Click a circular hole rim or choose a group member in Properties.");
+        return;
+      }
+      setError("");
+      beginDescribe(path ?? [root]);
+      return;
+    }
     if (pickingSketchFace) {
       const target = pick && objects.find(object => object.id === pick.id && !object.hidden && !object.locked && !object.role);
       if (!target || !pick || pick.faceIndex === undefined) {
@@ -1894,6 +1941,7 @@ function Studio() {
     } finally { busyRef.current = false; setBusy(null); }
   }
   function replace(next: Project, data: Record<string, MeshData>, file?: { name: string; token: string }) {
+    setDescribing(undefined);
     setAnimationOpen(false);
     setSculpt(undefined);
     setMeshPatternEditor(undefined);
@@ -2506,7 +2554,7 @@ function Studio() {
   }
 
   async function rebuildEditedMember(replacement: ObjectNode, refreshMemberMesh: boolean,
-    assets: ModelAsset[] = [], newMeshes: Record<string, MeshData> = {}) {
+    assets: ModelAsset[] = [], newMeshes: Record<string, MeshData> = {}, originalPath = memberPath) {
     requireMemberTransform(replacement);
     const rebuild = async (group: ObjectNode) => {
       const sourceMembers = group.group!.members;
@@ -2521,7 +2569,7 @@ function Studio() {
       return updated;
     };
     const updatedMember = refreshMemberMesh ? await rebuild(replacement) : replacement;
-    const root = await rebuildGroupPath(memberPath, updatedMember, rebuild);
+    const root = await rebuildGroupPath(originalPath, updatedMember, rebuild);
     ensureAssetCapacity(...assets.map(asset => asset.bytes));
     setProject(previous => ({ ...previous, assets: [...previous.assets, ...assets] }));
     setMeshes(previous => ({ ...previous, ...newMeshes }));
@@ -3481,6 +3529,9 @@ function Studio() {
               onClick={() => setAnimationOpen(true)}>Animation</button>}
             {movableCount > 0 && canEditSelection && <button type="button" disabled={Boolean(busy || placingShape)}
               onClick={() => setPacking({})}>Pack parts</button>}
+            {visibleObjects.length > 0 && <button type="button" aria-pressed={pickingDescribedFace}
+              disabled={Boolean(busy || placingShape)}
+              onClick={() => pickingDescribedFace ? setFacePick(undefined) : beginFacePick("describe")}>Point and describe</button>}
             <button type="button" disabled={Boolean(busy) || totalObjects >= maxObjects} onClick={() => beginSketch()}>Sketch</button>
             {visibleObjects.some(object => !object.role) && <button type="button" aria-pressed={pickingSketchFace}
               disabled={Boolean(busy) || totalObjects >= maxObjects}
@@ -3784,6 +3835,8 @@ function Studio() {
             {member ? <button type="button" disabled={Boolean(busy)} onClick={() => setEditingMember(undefined)}>Done editing member</button>
               : <button type="button" disabled={Boolean(busy)} onClick={ungroup}>{selected.linkedPattern ? "Unlink copies" : selected.group?.operation === "bundle" ? "Unbundle" : "Ungroup"}</button>}
           </fieldset>}
+          {canDescribePath(memberPath) && !hasBundleSelection && <button type="button" disabled={Boolean(busy)}
+            onClick={() => beginDescribe(memberPath)}>Describe selected edit</button>}
           {!selected.componentLink && !selected.group && !selected.role && !editMember && totalObjects + 2 <= maxObjects &&
             <button type="button" disabled={Boolean(busy)} onClick={() => setLinkedPatternEditor(selected)}>Create linked pattern</button>}
           {canSculpt && <fieldset className="group-tools">
@@ -3888,6 +3941,10 @@ function Studio() {
       busy={Boolean(busy)} apply={finishImageRelief} close={() => setReliefImport(undefined)} />}
     {artworkImport && <ArtworkImportDialog name={artworkImport.name} format={artworkImport.format} profiles={artworkImport.profiles}
       apply={extrudeArtwork} close={() => setArtworkImport(undefined)} />}
+    {describing && describing.revision === history.current && workspace === "create" && <DescribeEditDialog
+      object={groupPathOnPlate(describing.path).at(-1)!}
+      center={groupPathOnPlate(describing.path).at(-2)?.transform.translationMm} busy={Boolean(busy)}
+      failure={describing.failure} apply={applyDescribed} close={() => setDescribing(undefined)} />}
     {faceSketch && <FaceSketchEditor reference={faceSketch.reference} faceName={faceSketch.target.name}
       guides={guidesOnFace(faceSketch.target, faceSketch.plane)} guideCount={faceSketch.target.layoutGuides?.length ?? 0}
       busy={Boolean(busy)} error={error} apply={finishFaceSketch} saveGuides={guides => saveFaceGuides(guides)}
