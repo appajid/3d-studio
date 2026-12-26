@@ -1,14 +1,115 @@
-# 3D Studio
+# 3D Studio user guide
 
-3D Studio is an offline-first desktop application for 3D design. Design Studio is the main workspace for building, editing, inspecting, saving and exporting models. When you want to print a design, open Prepare and Print Studio for fit checks, slicing, layer review and printer control.
+3D Studio takes an idea from a first shape to a file your printer can use. It has three studios, chosen at the top of the window, and all three work on the same project:
+
+- **Design Studio**: build a model from shapes, sketches and imported files.
+- **AI Studio**: start from a ready-made design, or describe a part in your own words.
+- **Print Studio**: arrange the model, prepare it for your printer, check it layer by layer and see what it costs to make.
+
+New here? Read [Choose your level](#choose-your-level) and [Your first print](#your-first-print), and leave the rest until you need it. To install the app, see [How to install](install.md).
+
+**On this page:** [Levels](#choose-your-level) · [First print](#your-first-print) · [Saving and recovery](#save-your-work-and-get-it-back) · [AI Studio](#use-ai-studio) · [See it for real](#see-it-for-real) · [Design Studio](#use-design-studio) · [Import and export](#exchange-models-with-3mf) · [Arrange](#arrange-and-check-a-model) · [Slice and print](#slice-and-review-a-print) · [Cost](#see-what-it-costs) · [Printing over your network](#print-directly-from-3d-studio) · [Resin](#slice-and-review-a-resin-print) · [Printing setup](#how-printing-sets-itself-up)
+
+## Choose your level
+
+The first time it opens, 3D Studio asks how much you would like to see. You can change your answer at any time in the list at the top of the window. The level changes what is shown, never your project.
+
+![Welcome window with a card for each level: Beginner, Intermediate and Advanced](screenshots/welcome-levels.png)
+
+| | Beginner | Intermediate adds | Advanced adds |
+| --- | --- | --- | --- |
+| **Design Studio** | Shapes and starter designs, size, position and rotation, colors, holes, joining shapes, Round the edges, Lay flat, Ruler, Point and describe, See it for real | Hardware and Generators, Sketch, Freehand, Revolve, Inspect, Wall thickness, Align, Bundle, Divide, Intersect, patterns, mirror, Pack parts, hide and lock, workplanes on faces | Sweep, Loft, Sculpt, shells and lattices, mesh editing, Clearance, Thickness map, Exploded view, Turntable, Animation |
+| **AI Studio** | Ready-made designs, size sliders, describing a part | Exact sizes, choice of AI model, list of shapes used | Edit every step |
+| **Print Studio** | Printer, material and six plain questions | Custom values, core slicing controls, calibration prints, custom printers, toolpath filters, Combine solids, overhang check | Bridge speed and flow, the full list of slicer settings |
+| **Cost** | Material | Electricity, printer wear, failed prints, your time, design time, copies | Other costs, profit, tax |
+| **Files** | Import STL, 3MF, OBJ, STEP, SVG, PNG and JPG. Export STL, 3MF and a preview picture | Every import and export format | |
+
+If this guide mentions a button you cannot see, choose a higher level. Some buttons also have plainer names in Beginner:
+
+| Beginner | Intermediate and Advanced |
+| --- | --- |
+| Join together | Add |
+| Round the edges | Edge treatment |
+| Lay flat | Lay flat by face |
+| Use this shape as | Shape role |
+| 2. Print | 2. Slice and print |
+| Prepare my print | Generate layer preview |
+| Save print file | Export G-code |
+| Get ready to print over Wi-Fi | Prepare connected print package |
+
+The rest of this guide uses the Intermediate and Advanced names.
+
+## Your first print
+
+This makes a small box with a lid. The button names are the ones Beginner shows.
+
+1. Open **AI Studio** and choose **Box with a lid**. It works without internet or a key.
+2. Move the sliders to set the sizes, then choose **Add to my project**. The box and lid are placed side by side, ready to print.
+3. Choose **Save** and pick a folder you can find again.
+4. Open **Print Studio**. In **1. Arrange**, check that everything is within the build space.
+5. Choose **2. Print**, then pick your **Printer** and **Material**. The first time, 3D Studio downloads its printing engine. See [How printing sets itself up](#how-printing-sets-itself-up).
+6. Choose **Prepare my print**. Drag the layer slider to see how the print is built, and check the time, filament and cost.
+7. Choose **Save print file** and copy the file to your printer's memory card or USB stick. The file only suits the printer you chose.
+
+To build your own shape instead, open **Guided lessons** in Design Studio. The lessons cover making a first model and measuring a solid, and from Intermediate, designing a mounting plate.
+
+## Save your work and get it back
+
+**Save** writes one `.3dstudio` file that holds the whole project: the design, the build plates, the print settings and any prices you choose to keep. The **⋯** button beside it saves a copy.
+
+While you work, 3D Studio also keeps a separate automatic copy of unsaved changes. If the app or computer stops before you save, the next start asks **Restore your unsaved work?** Choose **Restore my work** to carry on, then save. **Delete the copy** removes the automatic copy only. Your own saved file is not changed either way.
+
+## Use AI Studio
+
+![AI Studio showing the ready-made designs, a box with a lid and its size sliders](screenshots/ai-studio.png)
+
+### Start from a ready-made design
+
+Choose **Headphone hook**, **Box with a lid**, **Storage box**, **Shelf bracket**, **Phone stand** or **Name sign**. These work offline and need no key. Set the sizes with the sliders, or type exact values from Intermediate. The draft stays out of your project until you choose **Add to my project**, and **Start again** clears it.
+
+A design made of separate parts is shown put together, then placed side by side for printing. A warning appears if a part is too big for the build plate or if two parts overlap.
+
+### Describe a part in your own words
+
+This part is optional. It needs the internet and a key from an AI service. A key is like a password that lets 3D Studio use that service for you.
+
+1. Under **Or describe it to an AI**, choose a service. **Google Gemini** and **OpenRouter free models** have a free daily limit. **Use another AI with my own key** adds OpenAI, Claude (Anthropic), and any service that follows the OpenAI chat format, including Ollama and LM Studio on your own computer.
+2. Choose the button that opens the service's website, create a key there and copy it.
+3. Paste the key and choose **Check and connect**.
+4. Describe what you want, for example "A hook for my headphones that screws under my desk". You can add a PNG or JPG photo or sketch. Choose **Design it**.
+5. Adjust the sizes, or say what should change and choose **Change it**. **Earlier versions** takes you back.
+6. Choose **Add to my project** when you are happy with it.
+
+To change a saved AI Studio design later, select it in Design Studio and choose **Change with AI**.
+
+**What is sent:** your words, any photo you add and, when you ask for a change, the current design go to the service you chose. The location and camera details stored in a photo are removed first. Free plans may keep or use what you send, and the app shows a note for each service. Nothing else in your project is sent.
+
+**Your key** is protected by your computer's password store and is only sent to the service you chose. If the computer has no password store, the key is forgotten when the app closes. Remove a key under **AI services and keys**.
+
+AI can make mistakes. Check sizes and strength before you print or rely on a part.
+
+## See it for real
+
+Choose **See it for real** in Design Studio or AI Studio to look at a design at its real size. It works offline and never changes the design.
+
+![See it for real showing the lidded box on a drawing room table beside a mug and books](screenshots/see-it-for-real.png)
+
+- **In real life** puts the design in a drawing room, on a desk, in a kitchen, on a wall or outdoors, with everyday things for size. Turn it, or try another colour and finish. Under **Show it in use**, pick a phone, watch, earbuds or keys, then click where it goes on the design.
+- **My own photo** places the design in a PNG or JPG picture of your own. Scroll to match the size and drag to match the angle. The size is only by eye, and the photo stays on your computer.
+- **Put together** shows the parts being added one at a time, from the bottom up. Check the order against how your parts really fit.
+- **Part by part** spreads the parts out and shows each one with its size.
+
+**Save this picture** saves the current view as a PNG.
 
 ## Use Design Studio
 
-1. Open a packaged 3D Studio build or run it from source.
+![Design Studio showing a box and its lid on the build plate, with the size and color controls](screenshots/design-workspace.png)
+
+1. Choose **Design Studio** at the top of the window.
 2. Search the shape library and choose a box, sphere, cylinder, cone, wedge, polygonal prism or tube. To work with existing geometry, choose a format from the **Import** dropdown. STL is interpreted in millimetres and its original bytes stay in the project archive. 3MF coordinates and placement are converted from the file’s declared units. OBJ and PLY coordinates are read as millimetres with Z up. GLB and glTF 2.0 use metres with Y up and are converted on import.
 3. Select an object on the plate or in the object list. Use Properties to enter its exact local size, world position and rotation. Enter or leave a field to commit it. Enable **Keep proportions** to scale the other two dimensions with the one you edit.
 4. Use **Move by an exact distance** to apply a signed X, Y and Z offset in one edit. Use **Center on plate** or **Drop onto plate** for quick placement. **Duplicate object** places a copy on a clear side within the active build space and shares the original mesh asset when applicable. The copy has independent dimensions, position, and rotation.
-5. Save the editable project as a `.3dstudio` file. Choose a format from the **Export** dropdown. **STL** writes binary STL. **3MF** writes a millimetre-based geometry package with the objects separated, named and placed as shown on the plate. When you want to check a design for printing, choose **Open in Prepare**.
+5. Save the editable project as a `.3dstudio` file. Choose a format from the **Export** dropdown. **STL** writes binary STL. **3MF** writes a millimetre-based geometry package with the objects separated, named and placed as shown on the plate. When you want to check a design for printing, choose **Open in Print Studio**.
 
 The viewport supports drag to orbit, right-drag to pan, scroll to zoom, and Top, Front and Fit views. With viewport focus, arrows orbit, + and − zoom, and Home fits. Use Cmd/Ctrl+D to duplicate, Cmd/Ctrl+Z to undo, Cmd/Ctrl+Shift+Z to redo, Cmd/Ctrl+O to open and Cmd/Ctrl+S to save.
 
@@ -16,15 +117,17 @@ The viewport supports drag to orbit, right-drag to pan, scroll to zoom, and Top,
 
 Choose a category in Design Studio or enter a name in **Search shapes**. The catalog includes Basic shapes, More shapes, Symbols & flat shapes, Letters & numbers, Starter designs, Hardware and Generators. Use the ready-made hole presets in an editable group to cut space from another solid. Choose **Model text** in Properties to edit a text or glyph tile.
 
-The starter assemblies are editable groups. Select a member in Properties to adjust the original component. The Generators category includes standoffs, fluted knobs, honeycomb panels, cable clips and countersunk or counterbored screw-hole cutters.
+The starter assemblies are editable groups. Select a member in Properties to adjust the original component. From Intermediate, the Hardware and Generators categories are also shown. Generators includes standoffs, fluted knobs, honeycomb panels, cable clips and countersunk or counterbored screw-hole cutters.
 
 ### Reuse a starter design
 
-In Design, choose **Starter designs** or **Hardware** under Shape category. Search matches every category. Pick a part, enter its dimensions, and choose **Add to design**. Reopen its original dimensions with **Edit part parameters** in Properties. Copies keep independent settings when edited.
+In Design Studio, choose **Starter designs** or **Hardware** under Shape category. Search matches every category. Pick a part, enter its dimensions, and choose **Add to design**. Reopen its original dimensions with **Edit part parameters** in Properties. Copies keep independent settings when edited.
 
 The enclosure lets you set its outside size, wall and floor thickness. Select it and use **Add matching lid** to populate the lid with the current width, length and wall dimensions. Choose its clearance per side. Matching lid dimensions start from that enclosure at insertion. Use the mounting bracket to set the leg widths, mounting-hole diameter and thickness. Hardware generators also include a bin, gear, rack, pulley and threaded rod.
 
 ### Make a matching bolt and nut
+
+*Shown in Intermediate and Advanced.*
 
 Choose **Threaded bolt** or **Threaded nut** in **Generators**. Set the major diameter, thread depth and pitch. On a bolt, set its threaded length and head size. On a nut, set the height, width across flats and radial clearance. The same thread settings on both parts produce a matched custom profile.
 
@@ -32,15 +135,21 @@ Select a bolt and choose **Add matching nut** in Properties to copy its thread s
 
 ### Make a wall hook or snap clip
 
+*Shown in Intermediate and Advanced.*
+
 Choose **Wall Hook** in **Generators** to set the opening, wall thickness, tip rise and mounting plate dimensions. Use one to three through-holes or set the diameter to zero for a solid mounting plate. Choose **Snap Clip** to set the arm thickness and length, the latch and lead-in, and the mounting block. Set the mounting block length to zero for a flat base. Select **Edit part parameters** after placing either part to change its dimensions.
 
 ### Make a three-piece hinge
+
+*Shown in Intermediate and Advanced.*
 
 Choose **Hinge** in **Generators**. Set the leaf extension and thickness, the length along the pin, the number of alternating knuckles, the pin diameter, and the radial and axial gaps. **Add to design** places two leaves and a headed pin separately on the workplane. One Undo removes the inserted set.
 
 Each piece has its own **Edit part parameters** action. When changing dimensions shared by the two leaves, such as the length along the pin or knuckle count, apply the matching values to both leaves.
 
 ### Make modular grid storage
+
+*Shown in Intermediate and Advanced.*
 
 Choose **Grid Bin** in **Generators** to make a bin up to six rows by six columns, with a single storage cavity and a tapered foot under each cell. Set its height in 7 mm units, wall thickness and floor thickness above the feet. Earlier single-cell projects open with a 1 × 1 footprint. Choose **Grid Base Plate** to make a matching plate with up to six rows and six columns. The sockets are spaced 42 mm apart, and their clearance is adjustable per side.
 
@@ -56,11 +165,15 @@ Enter the chamfer setback or fillet radius. The preview highlights the selected 
 
 ### Loft between sections
 
+*Shown in Advanced.*
+
 Choose **Loft** above the Design viewport. Set the shape, size and X/Y offsets for each parallel section, and give the upper sections their own heights. Circle and rectangle profiles can be mixed within a single loft. Use **Insert section** to add up to eight sections. Wall thickness is applied as a horizontal inset at each section. Set it to zero to fill the loft.
 
 Choose **Edit loft** in Properties to change the original sections as one undoable edit. The native project saves the editable sections. STL and 3MF export the resulting shape.
 
 ### Sweep a profile
+
+*Shown in Advanced.*
 
 Choose **Sweep** above the viewport. Start with a straight or elbow path, then insert or edit the path points using exact X and Y coordinates. Choose a circular or rectangular cross-section. Set a wall thickness for a tube or duct, or use zero for a solid. Rounded corners use the bend radius listed in the editor.
 
@@ -68,11 +181,15 @@ Choose **Edit sweep** in Properties to change the underlying path, cross-section
 
 ### Revolve a profile
 
+*Shown in Intermediate and Advanced.*
+
 Choose **Revolve** above the viewport and use the side-profile preview to edit the radius and height of each point. Start with a solid or bushing profile. A profile with an edge on the axis produces a filled centre. Leaving a gap from the axis produces a bore.
 
 Set the sweep angle from 5° to 360°. A partial turn includes flat end faces. Choose **Edit revolved profile** in Properties to change the source and keep the axis and base in place. The native project preserves the source, and STL and 3MF export the resulting solid.
 
 ### Sketch and extrude
+
+*Shown in Intermediate and Advanced.*
 
 Choose **Freehand** to trace a single outline with a mouse, pen, or touch. Draw in one or more strokes, use **Undo stroke** if needed, then choose **Close outline**. Set the extrusion depth and add through cutouts as needed. **Edit sketch and extrusion** reopens the saved outline for point edits or redrawing. Freehand projects use native schema 29.
 
@@ -100,9 +217,11 @@ Use **Group members** in Properties to edit a member’s size, position, rotatio
 
 Select a solid and use **Appearance** in Properties to choose a swatch or enter a six-digit hex color. Select an editable **Add** group and check **Use member colors** to show each member’s color on its exposed faces. Set the group color to change the cut faces, or clear the checkbox to show the full group in one color. Edit a member’s color through **Group members**. **Ungroup** restores the members and their colors.
 
-Native projects preserve these settings through save and reopen. Assign filament channels in Print Setup.
+Native projects preserve these settings through save and reopen. Assign filament channels in Print Studio.
 
 ### Adjust transparency
+
+*Shown in Intermediate and Advanced.*
 
 Select one or more solids or editable groups in Design Studio and use **Transparent** or press **T**. The toggle makes opaque objects 35% opaque. If every selected solid is translucent, it restores full opacity. To set an exact value for a single object or group, enter a whole number from 10 to 100 in **Appearance → Opacity (%)**. A multicolor group keeps its member colors under the group-wide opacity setting.
 
@@ -128,11 +247,11 @@ Use Properties to set a cone’s top width, a polygonal prism’s number of side
 
 Turn on **Place shapes with a click** and select a shape. **Workplane** places its base on the active build plate. Choose a grid increment or turn snapping off. **Model surface** places the shape at the click and turns its base to meet the face. The orange ring marks the placement point. Press Esc or choose **Cancel placement** to leave placement mode without adding the shape.
 
-To align an object, select it and open **Align to object** in Properties. Choose a **Fixed reference** and match the minimum, center or maximum along any of the build plate’s X, Y and Z axes. Leave other axes unchanged. The command moves only the selected object in one undoable edit. Open **Prepare** to verify the fit of the result.
+To align an object, select it and open **Align to object** in Properties. Choose a **Fixed reference** and match the minimum, center or maximum along any of the build plate’s X, Y and Z axes. Leave other axes unchanged. The command moves only the selected object in one undoable edit. Open **1. Arrange** in Print Studio to verify the fit of the result.
 
 ### Lay a model flat by face
 
-Select one solid in Design and choose **Lay flat by face** above the viewport. Orbit if needed, then click the face you want against the build plate. The tool preserves the model’s X and Y position and rotates it until the picked face rests at Z = 0. If another part of the model would extend below that face, choose another face. Press Esc to cancel or use Undo to restore the prior orientation.
+Select one solid in Design Studio and choose **Lay flat by face** above the viewport. Orbit if needed, then click the face you want against the build plate. The tool preserves the model’s X and Y position and rotates it until the picked face rests at Z = 0. If another part of the model would extend below that face, choose another face. Press Esc to cancel or use Undo to restore the prior orientation.
 
 ### Edit directly in the viewport
 
@@ -152,55 +271,69 @@ Undo or redo each copy as one action. The project saves the resulting objects an
 
 ### Hide or lock objects
 
-Use **Hide** and **Show** beside an object in the Design object list to change whether it appears in the Design viewport. Hidden objects stay in the project and appear in Prepare, slicing, and exports. Use **Lock** and **Unlock** to protect an object's size, position and geometry from edits. A locked group protects its members as well.
+*Shown in Intermediate and Advanced.*
+
+Use **Hide** and **Show** beside an object in the Design object list to change whether it appears in the Design viewport. Hidden objects stay in the project and appear in Print Studio, slicing, and exports. Use **Lock** and **Unlock** to protect an object's size, position and geometry from edits. A locked group protects its members as well.
 
 For several selected objects, use the state controls in Properties. Undo and Redo restore visibility and locks, and both states survive saving and reopening. A pasted copy starts visible and unlocked.
 
 ### Leave a note on a plate or model
 
-Open **Notes** in Design, choose **Add note**, and click the plate or a model surface. Enter plain text and choose **Save note**. Select a pin or its list entry to edit its text, move the pin or delete it. Undo and Redo apply to note edits.
+Open **Notes** in Design Studio, choose **Add note**, and click the plate or a model surface. Enter plain text and choose **Save note**. Select a pin or its list entry to edit its text, move the pin or delete it. Undo and Redo apply to note edits.
 
-Each plate holds up to 32 notes of 400 characters. A note stays at its saved location even when you move or delete nearby geometry. Projects with notes use schema 14. Notes appear in Design and stay out of exported and sliced geometry.
+Each plate holds up to 32 notes of 400 characters. A note stays at its saved location even when you move or delete nearby geometry. Projects with notes use schema 14. Notes appear in Design Studio and stay out of exported and sliced geometry.
 
 ### Reuse a workplane on a face
 
+*Shown in Intermediate and Advanced.*
+
 Choose **Set workplane on face** and click a visible model face. Select primitives to place them with their bases aligned to the orange grid. The grid extends beyond the source face, and snapping uses its own axes and the selected grid increment. **Pick another face** changes the active plane. Choose **Reset to build plate** to return to the horizontal plate.
 
-The plane clears if its source object is edited or removed, when you change plates, or when you open another project. Placed objects save and reopen with their coordinates and orientation. **Prepare** checks their fit against the printer’s physical build plate.
+The plane clears if its source object is edited or removed, when you change plates, or when you open another project. Placed objects save and reopen with their coordinates and orientation. **1. Arrange** in Print Studio checks their fit against the printer’s physical build plate.
 
 ### Measure on the canvas
 
-Choose **Ruler** or press U in Design. Click the plate or a model, then point to a second location to preview the distance. Click to keep the reading. The line shows the 3D distance in millimetres, and the readout shows signed X, Y and Z offsets. With snapping on, the ruler uses a 1 mm plate grid and picks nearby vertices from the face under the pointer. Turn snapping off to measure between free points.
+Choose **Ruler** or press U in Design Studio. Click the plate or a model, then point to a second location to preview the distance. Click to keep the reading. The line shows the 3D distance in millimetres, and the readout shows signed X, Y and Z offsets. With snapping on, the ruler uses a 1 mm plate grid and picks nearby vertices from the face under the pointer. Turn snapping off to measure between free points.
 
 Use **Keep first point** to reuse an origin and **Clear ruler** to start over. When a single object is selected, the ruler options also show its local dimensions. Measurements stay visible through camera changes and are temporary inspection aids. Press Esc to exit.
 
 ### Inspect sections and volume
 
-Select one solid object and choose **Inspect** in Design. The panel shows its X, Y and Z dimensions, surface area and whole-part volume. Volume is available for meshes verified as closed solids.
+*Shown in Intermediate and Advanced.*
+
+Select one solid object and choose **Inspect** in Design Studio. The panel shows its X, Y and Z dimensions, surface area and whole-part volume. Volume is available for meshes verified as closed solids.
 
 Choose a cut axis and drag the section slider or enter an exact position in millimetres. **Flip visible side** shows the other half. The orange outline marks the intersection. A closed section reports its area, subtracting openings such as a tube bore, and the total outline length. Turn off **Show cutaway** to keep the whole-part measurements visible. Inspection is view-only. Saving and exporting include the complete model.
 
 ### Split a solid at a section plane
 
+*Shown in Intermediate and Advanced.*
+
 Select a solid, choose **Inspect**, and set the cut axis and position. When the outline crosses the solid, choose **Split into two meshes**. Both pieces keep their position on the plate and receive closed cut faces. An opening through the cut, such as a tube bore, stays open. Select either piece to move it independently. **Undo** restores the original in one step, including its editable parameters or group members. Saving after a split stores the two meshes.
 
 ### Separate disconnected solids
 
-Select a mesh in Design and choose **Separate disconnected solids** in Properties. Each verified closed shell becomes its own mesh object at its original position. Undo restores the combined mesh. The tool checks for open surfaces, internal cavities and overlapping solids before applying the edit. A project saved after separation stores the individual pieces.
+*Shown in Advanced.*
+
+Select a mesh in Design Studio and choose **Separate disconnected solids** in Properties. Each verified closed shell becomes its own mesh object at its original position. Undo restores the combined mesh. The tool checks for open surfaces, internal cavities and overlapping solids before applying the edit. A project saved after separation stores the individual pieces.
 
 ### Simplify a mesh
 
-Select a closed mesh in Design and choose **Simplify mesh** in Properties. Enter a surface tolerance in millimetres and choose **Preview simplification**. The preview compares triangle counts and volumes. Use **Before** and **After** to inspect the change, then choose **Apply simplified mesh** to commit it. Undo restores the original mesh.
+*Shown in Advanced.*
+
+Select a closed mesh in Design Studio and choose **Simplify mesh** in Properties. Enter a surface tolerance in millimetres and choose **Preview simplification**. The preview compares triangle counts and volumes. Use **Before** and **After** to inspect the change, then choose **Apply simplified mesh** to commit it. Undo restores the original mesh.
 
 Smaller tolerances preserve finer detail. The preview checks that the result is a closed solid with the same shell and handle counts. You can simplify meshes with up to 350,000 triangles.
 
 ### Check wall thickness
 
+*Shown in Intermediate and Advanced.*
+
 Select one solid and choose **Wall thickness** above the viewport. Click a visible face to measure inward to the first point that exits the solid. The viewport shows the measured segment. Click another point to remeasure or press Esc to close the probe.
 
 ### Enter exact values with units and arithmetic
 
-In Design, type a number or expression in size, position, offset, rotation or pattern-spacing fields. Use parentheses, addition, subtraction, multiplication and division. Length fields accept mm, cm, m, in and ft. Rotation fields accept degrees or radians. A value with no unit uses the field’s displayed unit.
+In Design Studio, type a number or expression in size, position, offset, rotation or pattern-spacing fields. Use parentheses, addition, subtraction, multiplication and division. Length fields accept mm, cm, m, in and ft. Rotation fields accept degrees or radians. A value with no unit uses the field’s displayed unit.
 
 For example, `1/4 in` is 6.35 mm, `2 cm + 1/4 in` is 26.35 mm, and `(30-4)/2` is 13. The app saves the evaluated geometry. Press Enter or leave the field to apply. Press Escape to restore the last committed value.
 
@@ -212,15 +345,17 @@ Choose **Move**, **Resize**, or **Rotate** for the whole selection. Move and Rot
 
 ### Mirror and repeat a model
 
-Select an object in **Design**. Open **Mirror object** and choose X, Y or Z to reflect the shape through a plane at the object's current position. Its dimensions, object identity and original mesh asset are preserved. The native archive uses schema 13 on projects that contain reflected objects.
+*Shown in Intermediate and Advanced.*
 
-Open **Linear pattern** to make 2 to 50 evenly spaced objects, including the original. Specify X or Y and a center-to-center spacing in millimetres. Use negative spacing to repeat toward the opposite side of the plate. Each copy is independently editable, while the creation is one undoable edit. Use **Prepare** to check whether the resulting objects fit. Print Studio slices up to 40 objects per plate.
+Select an object in **Design Studio**. Open **Mirror object** and choose X, Y or Z to reflect the shape through a plane at the object's current position. Its dimensions, object identity and original mesh asset are preserved. The native archive uses schema 13 on projects that contain reflected objects.
+
+Open **Linear pattern** to make 2 to 50 evenly spaced objects, including the original. Specify X or Y and a center-to-center spacing in millimetres. Use negative spacing to repeat toward the opposite side of the plate. Each copy is independently editable, while the creation is one undoable edit. Use **1. Arrange** in Print Studio to check whether the resulting objects fit. Print Studio slices up to 40 objects per plate.
 
 ## Exchange models with 3MF
 
 Choose **Import → 3MF** to add the printable objects from a single build plate as one undoable edit. It keeps their placement relative to the plate origin and their size, including rotated, scaled and mirrored instances. Core components and in-package Production model parts are supported. Each build item becomes one editable mesh. Component transforms are baked into that mesh. The native project saves the resulting mesh assets.
 
-**Export → 3MF** writes Core geometry with object names and plate placement. Use **Prepare** if it reports an open or inconsistently oriented surface. 3MF interchange supports up to 350,000 triangles, 500 printable objects, and 96 MiB input packages. Each model XML part is limited to 48 MiB. Slicer settings, material and color assignments, and optional extensions may be omitted with an import notice. Sliced jobs, known multi-plate Bambu/Orca projects, slicer modifier parts and unsupported required extensions are rejected with an explanation. Keep editable designs and saved print settings in the native project.
+**Export → 3MF** writes Core geometry with object names and plate placement. Use **1. Arrange** in Print Studio if it reports an open or inconsistently oriented surface. 3MF interchange supports up to 350,000 triangles, 500 printable objects, and 96 MiB input packages. Each model XML part is limited to 48 MiB. Slicer settings, material and color assignments, and optional extensions may be omitted with an import notice. Sliced jobs, known multi-plate Bambu/Orca projects, slicer modifier parts and unsupported required extensions are rejected with an explanation. Keep editable designs and saved print settings in the native project.
 
 The interchange reader follows the [3MF Core specification](https://github.com/3MFConsortium/spec_core) and supports geometry references from the [Production extension](https://github.com/3MFConsortium/spec_production).
 
@@ -270,7 +405,7 @@ The importer accepts version 1 DabbleCAD exports. Rounded boxes and beveled cyli
 
 Imported edge rounds and bevels support All, Upper, Top, Bottom and Upright edges. Inside fillets and treatments on Boolean results keep their source objects in Group members. Change the radius, edge set or inside fillet in **Legacy edge treatments**, or edit the members to rebuild the treated result. The original local axes determine which edges count as top, bottom and upright.
 
-A treatment applied directly to a legacy bundle appears as a **Treated bundle**. Its members stay editable under **Bundle members**. The evaluated body merges shared faces and overlapping volume before applying the treatment. Disconnected bodies remain separate. Change the treatment or a member to rebuild it. **Unbundle** releases the original members at their current positions. If bodies still touch only along an edge after treatment, Prepare may flag the shared edge.
+A treatment applied directly to a legacy bundle appears as a **Treated bundle**. Its members stay editable under **Bundle members**. The evaluated body merges shared faces and overlapping volume before applying the treatment. Disconnected bodies remain separate. Change the treatment or a member to rebuild it. **Unbundle** releases the original members at their current positions. If bodies still touch only along an edge after treatment, Print Studio may flag the shared edge.
 
 The converter caps treatment sampling at 12 steps and checks solid results before opening them. Unsupported primitive recipes and solids above the treatment detail limits may need mesh export from DabbleCAD. Laser and CNC workspaces remain in the original file. Painted mesh faces use the object's overall color in Design Studio.
 
@@ -282,9 +417,9 @@ Choose **Export → 3D Preview PNG** or **Export → 3D Preview JPG** in Design 
 
 Choose **Export → Drawing Sheet PDF** in Design Studio. Select the visible solids you want to include, or clear the selection to draw all visible solids on the active plate. Choose A4 or A3 landscape and a fixed scale or **Automatic fit**. The PDF uses a shared scale for third-angle Top, Front, and Right views. It shows visible edges and the overall X, Y, and Z dimensions in millimetres. The 25 mm page check measures page scaling independently of the model scale.
 
-## Prepare a model
+## Arrange and check a model
 
-1. Open **Prepare**. Set the build-space width, depth and height to match your printer. The default is 220 × 220 × 220 mm. Fit is calculated from the actual model vertices after applying the object's size, rotation and position. The object list flags models outside or above the plate.
+1. Open **Print Studio** and choose **1. Arrange**. Set the build-space width, depth and height to match your printer. The default is 220 × 220 × 220 mm. Fit is calculated from the actual model vertices after applying the object's size, rotation and position. The object list flags models outside or above the plate.
 2. Select a model. Choose **Drop onto plate** to set its lowest point to the plate, or **Center on plate** to center its current footprint horizontally. **Lay flat** tries broad faces and prefers a candidate that fits the build volume. Use **Turn X / Y / Z** for 90° turns.
 3. Review **Model surface** for gaps, edges with more than two adjoining faces, inconsistent face direction, collapsed or duplicate triangles, and connections between faces. Click an edge finding to show its location in the viewport.
 4. Choose **Preview a repair**. Switch between Before and After and compare the dimensions. **Apply repair** commits one undoable edit. The original STL and earlier repair versions are retained inside the project. Orientation and build-space changes are undoable, too.
@@ -293,22 +428,34 @@ Choose **Export → Drawing Sheet PDF** in Design Studio. Select the visible sol
 
 **Combine solids** takes the selected object and a second object. Join combines them, Subtract removes the second object from the first, and Keep overlap creates their intersection. The operation uses the current transforms and requires two closed solids. It replaces them with one transform-editable mesh, and Undo restores the original objects while the project is open. The project archives the operand STL snapshots and existing source assets. The saved result can be moved, rotated, scaled, repaired, and used in later Boolean operations.
 
-**Support preparation** highlights downward-facing surfaces at the selected diagnostic angle. Faces touching the plate are excluded when all three vertices are within the bed tolerance. The highlight is a geometry check. OrcaSlicer generates the supports using the settings chosen in Print Setup. Enable automatic supports from Prepare and inspect the resulting support and interface toolpaths in Review.
+**Support preparation** highlights downward-facing surfaces at the selected diagnostic angle. Faces touching the plate are excluded when all three vertices are within the bed tolerance. The highlight is a geometry check. OrcaSlicer generates the supports using the settings chosen in **2. Slice and print**. Choose **Enable automatic supports in Slice and print** and inspect the resulting support and interface toolpaths in Review.
 
-Phase 3 reads existing Phase 1 and 2 projects. Archives containing repairs use schema version 2 when they have no print settings. Phase 3.1 reads version 3 archives and migrates print settings to version 4 on save. Standard surface finish preserves the previous profile behavior and technical overrides. The edited model is used for subsequent STL export.
+Projects saved by earlier versions still open. The edited model is used for later exports.
 
 ## Slice and review a print
 
-1. In **Design**, make or import a model. Use **Prepare** to check its surface, orientation and placement.
-2. In **Print Setup**, choose a **Bambu Lab P1S, P1P, A1, A1 mini, A2L, X1, X1 Carbon, X1E, P2S, X2D, H2D, H2D Pro, H2S, H2C, or Prusa i3 MK3S** with a **0.4 mm nozzle**. Choose a matching **PLA or PETG** preset. The Bambu profiles use **Textured PEI Plate**. Verify that the printer, nozzle, build surface and material match your setup.
-3. In Simple, choose surface detail (including Ultra Fine at 0.12 mm), surface finish (including Extra Smooth), strength (including Extra Strength), pace, material use and supports. Only Where Needed applies a more selective overhang threshold. Review the expected effects before slicing. Advanced and Expert keep technical overrides active until explicitly reset.
-4. Click **Generate layer preview**. Review the estimates for time, filament and optional material cost. Jump to a layer or show earlier layers for context. Filter walls, fill, top and bottom surfaces, adhesion, supports and travel. G-code details explain commands outside the toolpath and flag any unsupported model motion. A partial toolpath blocks export. **Export G-code** saves the reviewed bytes. Edits to model geometry or print settings require a fresh slice.
+![Print Studio showing the first of 200 layers of the lidded box for a Bambu Lab P1S, with the time, filament and an example cost](screenshots/p1s-layer-preview.png)
 
-Print Setup generates one plate per slice. Bambu models with a connected workflow can generate one to four PLA channels or one PETG channel. The Prusa MK3S profile supports single-filament PLA or PETG. All profiles can be sliced, previewed, and exported without pairing a printer. Save the editable project and generate a fresh slice after reopening. The preview points to the exact generated G-code.
+1. In **Design Studio**, make or import a model. Use **1. Arrange** in Print Studio to check its surface, orientation and placement.
+2. In **2. Slice and print**, choose your printer. This section covers the **Bambu Lab P1S, P1P, A1, A1 mini, A2L, X1, X1 Carbon, X1E, P2S, X2D, H2D, H2D Pro, H2S, H2C, and Prusa i3 MK3S** with a **0.4 mm nozzle**. Other printers are described below. Choose a matching **PLA or PETG** preset. The Bambu profiles use **Textured PEI Plate**. Verify that the printer, nozzle, build surface and material match your setup.
+3. Choose surface detail (including Ultra Fine at 0.12 mm), surface finish (including Extra Smooth), strength (including Extra Strength), pace, material use and supports. Only Where Needed applies a more selective overhang threshold. Review the expected effects before slicing. Beginner asks these as six plain questions. Custom values set at a higher level stay active at every level until you reset them.
+4. Click **Generate layer preview**. Review the estimates for time, filament and [cost](#see-what-it-costs). Jump to a layer or show earlier layers for context. Filter walls, fill, top and bottom surfaces, adhesion, supports and travel. G-code details explain commands outside the toolpath and flag any unsupported model motion. A partial toolpath blocks export. **Export G-code** saves the reviewed bytes. Edits to model geometry or print settings require a fresh slice.
+
+Print Studio slices one plate at a time. Bambu models with a connected workflow can generate one to four PLA channels or one PETG channel. The Prusa MK3S profile supports single-filament PLA or PETG. All profiles can be sliced, previewed, and exported without pairing a printer. Save the editable project and generate a fresh slice after reopening. The preview points to the exact generated G-code.
+
+## See what it costs
+
+After slicing, **What it costs to make** shows an estimate for everything on the plate. Open **Prices**, choose a currency and enter what you paid for a spool and its weight, or the price of a litre of resin. The app remembers your prices for the next project.
+
+- **Beginner** counts the material.
+- **Intermediate** adds electricity, printer wear, failed prints, setup and clean-up, design time and the number of copies. Printing time and your own time are counted separately. The app notes how long you spent working in Design Studio and AI Studio, and can fill that in for you.
+- **Advanced** adds other costs, profit and tax, and shows a selling price.
+
+The estimate lists anything it leaves out. **Save these prices in the project file** keeps them with the project, where anyone you give the file to can see them. Clear it to keep them on this computer only.
 
 ## Core slicing controls
 
-In **Print Setup**, switch to **Advanced** or **Expert** to choose wall generation, infill pattern, seam placement, support style, and ironing. **Expert** also exposes bridge speed and flow. The core settings apply to OrcaSlicer profiles. Specialty profiles sliced through Bambu Studio keep their own defaults. Switching back to **Simple** keeps your explicit choices and shows how many core overrides are active.
+In **2. Slice and print**, switch to **Intermediate** or **Advanced** to choose wall generation, infill pattern, seam placement, support style, and ironing. **Advanced** also exposes bridge speed and flow. The core settings apply to OrcaSlicer profiles. Specialty profiles sliced through Bambu Studio keep their own defaults. Switching back to **Beginner** keeps your choices and says that custom settings are in use.
 
 For the **P1S**, select an object to set its wall count or infill density. A **height-range modifier** applies a different infill density within a specified span above the plate. **Adaptive layers** uses thinner layers on slopes for one object per slice and cannot be combined with height-range modifiers. In **Review**, the layer slider shows height and thickness. The toolpath filters include **Bridges** and **Ironing**.
 
@@ -316,13 +463,13 @@ Use **Add plate** to keep separate objects, placement, filament choices, and pri
 
 ## Calibration and material controls
 
-In **Print Setup → Calibration prints**, choose a 20 mm dimension cube, a first-layer adhesion patch, or a top-surface flow coupon. Each opens on a separate editable plate and keeps the current printer and material. Slice and inspect the preview before exporting the coupon. Use measurements from the cube for dimensional checks or inspect the adhesion patch and top surface before applying changes to your print setup.
+In **2. Slice and print → Calibration prints**, choose a 20 mm dimension cube, a first-layer adhesion patch, or a top-surface flow coupon. Each opens on a separate editable plate and keeps the current printer and material. Slice and inspect the preview before exporting the coupon. Use measurements from the cube for dimensional checks or inspect the adhesion patch and top surface before applying changes to your print setup.
 
 For the P1S, **Material tuning and prime tower** saves nozzle temperature, extrusion flow ratio, and maximum volumetric flow per PLA or PETG color selection. A blank field uses the selected filament profile. Two or more PLA channels can use a custom prime tower width and a minimum purge into the tower. P1S **Paint model surfaces** assigns filament colors to faces grouped by which way they point on the plate. Use the filament view in Review to check the actual toolpaths. Native schema 10 preserves these controls, their assignments, and the independent plate settings.
 
 ## Moonraker and OctoPrint
 
-In **Print Setup**, select a matching printer and generate a layer preview. Under **Printer**, choose **Moonraker** or **OctoPrint**, enter the server's private IPv4 URL and API key, then review the connection. Include the configured port or reverse-proxy path if needed. 3D Studio keeps the key for the current session. The printer server must already be connected to its machine.
+In **2. Slice and print**, select a matching printer and generate a layer preview. Under **Printer**, choose **Moonraker** or **OctoPrint**, enter the server's private IPv4 URL and API key, then review the connection. Include the configured port or reverse-proxy path if needed. 3D Studio keeps the key for the current session. The printer server must already be connected to its machine.
 
 The Moonraker route covers the Voron 2.4 300 mm preset and rectangular, front-left custom Klipper profiles with one 0.4 mm nozzle. The Voron preset uses the printer's `PRINT_START` and `PRINT_END` macros. The OctoPrint route covers the Creality Ender-3 V3 SE, Original Prusa MK4S, Prusa i3 MK3S, and matching custom Marlin 2 profiles. Its active OctoPrint profile must match the build volume, front-left origin, one 0.4 mm nozzle, and heated bed. Verify the printer and nozzle at the machine when confirming the connection. All these presets continue to support offline export.
 
@@ -332,19 +479,19 @@ The Moonraker route covers the Voron 2.4 300 mm preset and rectangular, front-le
 
 The **Printer** panel supports PIN pairing with the P1S, P1P, A1, A1 mini, A2L, X1, X1 Carbon, and X1E on the same private network. Compare the TLS certificate serial to the printer before trusting it for the session. Enable Bambu's LAN Only Mode and Developer Mode for direct job submission and insert a working microSD card. [Bambu third-party integration](https://blog.bambulab.com/updates-and-third-party-integration-with-bambu-connect/)
 
-The panel reads physical occupancy, the reported material and color, and the active feed for one four-slot feeder. On A1 and A1 mini this workflow targets one AMS Lite. On P1S, P1P, and the X1 family it targets one original AMS. The A2L handles one AMS Lite or one standard four-slot AMS. A2L configurations with multiple units or a single-slot AMS HT still need expanded routing. A single-filament job can also use the external spool. Create a connected package in Print Setup, select the source for each filament, and confirm the job in the native dialog. The app checks that the package and paired printer match.
+The panel reads physical occupancy, the reported material and color, and the active feed for one four-slot feeder. On A1 and A1 mini this workflow targets one AMS Lite. On P1S, P1P, and the X1 family it targets one original AMS. The A2L handles one AMS Lite or one standard four-slot AMS. A2L configurations with multiple units or a single-slot AMS HT still need expanded routing. A single-filament job can also use the external spool. Choose **Prepare connected print package** in **2. Slice and print**, select the source for each filament, and confirm the job in the native dialog. The app checks that the package and paired printer match.
 
 **Show live camera** uses the printer's local JPEG stream on the P1 and A1 series. The P1P needs its optional camera installed. On X1, X1 Carbon, and X1E, enable **LAN Mode Liveview** and make FFmpeg available on PATH or in its standard Homebrew location. FFmpeg decodes a local relay that keeps TLS certificate checks in 3D Studio. Credentials and camera frames are held in memory. The camera connection is opened on demand.
 
 ### Up to four colors on a connected Bambu printer
 
-In **Print Setup**, select the Bambu printer and PLA. Use **PLA colors by object** to assign White, Black, Green, or Lavender to each object. These swatches are labels for the preview. You can map each label to any occupied slot in the supported feeder. Generate the preview, then open **Printer** and choose a distinct slot for each filament. The native confirmation lists the complete mapping. The Printer panel records which mapped slots were active during printed layers. Native projects save per-object colors and profile references for PLA and PETG. Profiles are stored in the local library. Import the same profiles on another computer to restore an exact match. If a saved profile is missing, Print Setup asks you to reimport it or select a replacement before slicing. Physical slot mappings are selected for each dispatch.
+In **2. Slice and print**, select the Bambu printer and PLA. Use **PLA colors by object** to assign White, Black, Green, or Lavender to each object. These swatches are labels for the preview. You can map each label to any occupied slot in the supported feeder. Generate the preview, then open **Printer** and choose a distinct slot for each filament. The native confirmation lists the complete mapping. The Printer panel records which mapped slots were active during printed layers. Native projects save per-object colors and profile references for PLA and PETG. Profiles are stored in the local library. Import the same profiles on another computer to restore an exact match. If a saved profile is missing, Print Studio asks you to reimport it or select a replacement before slicing. Physical slot mappings are selected for each dispatch.
 
 Hardware verified on the P1S with the original AMS. Four 12 × 10 mm PLA tiles finished in a single layer. The printer reported A2 white, A3 black, A1 green, and A4 lavender in that order. This physical test used the built-in PLA preset. Imported preset settings were checked separately with OrcaSlicer 2.5.3.
 
 ### Import third-party filament profiles
 
-In **Print Setup → Filament profiles**, choose **Import profiles** and select OrcaSlicer filament JSON files, `.orca_filaments` bundles, or ZIP archives of filament presets. The local library supports compatible 1.75 mm PLA and PETG presets for ELEGOO, Anycubic, and eSUN. Pick the profile for each active color. Multicolor jobs currently use PLA.
+In **2. Slice and print → Filament profiles**, choose **Import profiles** and select OrcaSlicer filament JSON files, `.orca_filaments` bundles, or ZIP archives of filament presets. The local library supports compatible 1.75 mm PLA and PETG presets for ELEGOO, Anycubic, and eSUN. Pick the profile for each active color. Multicolor jobs currently use PLA.
 
 Import applies nozzle temperatures, Textured PEI temperatures, flow ratio, maximum volumetric speed, density, and fan speed within the supported ranges. When a parent is included in the selected files, its supported settings can be inherited. Unspecified settings use the built-in P1S preset. Exporting a profile with explicit values is the clearest way to preserve the intended tuning. Imported custom G-code is excluded. Profile settings do not change AMS labels or RFID detection.
 
@@ -381,7 +528,7 @@ Local dispatch uses the printer's LAN Only and Developer Mode options where avai
 
 ## Find or create a printer profile
 
-In **Print Setup**, use **Find a printer** to search by brand or model. The offline OrcaSlicer catalog includes Original Prusa MK4S, Creality Ender-3 V3 SE, Anycubic Kobra 3, ELEGOO Neptune 4 Pro, and Voron 2.4 with a 300 mm bed. These use the pinned 0.4 mm manufacturer-specific machine/process presets and compatible PLA/PETG. The documented G-code uses each model’s firmware and expected start routine, including the Voron `PRINT_START` and `PRINT_END` macros. [OrcaSlicer 2.5.3](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.3)
+In **2. Slice and print**, use **Find a printer** to search by brand or model. The offline OrcaSlicer catalog includes Original Prusa MK4S, Creality Ender-3 V3 SE, Anycubic Kobra 3, ELEGOO Neptune 4 Pro, and Voron 2.4 with a 300 mm bed. These use the pinned 0.4 mm manufacturer-specific machine/process presets and compatible PLA/PETG. The documented G-code uses each model’s firmware and expected start routine, including the Voron `PRINT_START` and `PRINT_END` macros. [OrcaSlicer 2.5.3](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.3)
 
 Choose **Create custom printer** for a single-extruder FFF printer with a 0.4 mm nozzle and 1.75 mm filament. Enter your firmware, printable dimensions, rectangular or round bed, the firmware’s XY origin, and the speed, acceleration and heater limits. Round beds use a centered origin. Custom profiles generate only generic homing, heating and shutdown routines. Confirm what your printer requires for homing, probing and filament before using exported G-code on physical hardware. Marlin 2, Klipper and RepRapFirmware were each exercised offline.
 
@@ -393,7 +540,7 @@ Select **Anycubic Kobra 3** and PLA, then assign two to four colors under **PLA 
 
 ## Prusa MK4S MMU3 and XL 2T offline slicing
 
-On Apple Silicon, select **Original Prusa MK4S MMU3** or **Original Prusa XL 2T** in **Print Setup**. 3D Studio uses the verified **PrusaSlicer 2.9.7** macOS executable and factory profiles. The Lacie workspace includes the engine under `../engines/PrusaSlicer 2.9.7/`. If the app is stored elsewhere, use **Find PrusaSlicer** to select it. [PrusaSlicer 2.9.7](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_2.9.7)
+On a Mac or 64-bit Windows computer, select **Original Prusa MK4S MMU3** or **Original Prusa XL 2T** in **2. Slice and print**. 3D Studio uses the verified **PrusaSlicer 2.9.7** executable and factory profiles. A copy in the usual place is found automatically. Otherwise, use **Find PrusaSlicer** to select it. [PrusaSlicer 2.9.7](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_2.9.7)
 
 On the MK4S MMU3, assign each object to one of the five filament slots. These share a 0.4 mm nozzle. Choose one material type for the whole plate, PLA or PETG. On the XL, assign each object to Tool 1 or Tool 2. The two standard 0.4 mm nozzles can use separate presets, including PLA in Tool 1 and PETG in Tool 2. A native project saves these assignments in schema 11.
 
@@ -401,7 +548,7 @@ Choose **Generate layer preview**, use the filament filter to check the assignme
 
 ## P3C and H3C offline slicing
 
-On Apple Silicon, select P3C or H3C in **Print Setup** and use **Find Bambu Studio** to select the official Bambu Studio 2.9.2 build 02.09.02.62. A signed copy for this workspace is available under `../engines/Bambu Studio 2.9.2/`. An official copy in Applications is detected automatically. [Bambu Studio 2.9.2 release and source](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.62)
+On Apple Silicon, select P3C or H3C in **2. Slice and print** and use **Find Bambu Studio** to select the official Bambu Studio 2.9.2 build 02.09.02.62. An official copy in Applications is detected automatically. [Bambu Studio 2.9.2 release and source](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.62)
 
 Use Textured PEI with standard 0.4 mm PrintTools and 1.75 mm filament. Single-filament jobs use PLA Basic or PETG HF on PrintTool 1. For two-filament jobs, assign the objects to two PrintTools. PrintTool 1 uses PLA Basic. PrintTool 2 uses PLA Matte by default and can be set to PETG HF for a mixed-material offline job. Generate a layer preview, inspect the toolpaths and export the reviewed G-code. This offline configuration targets the first two PrintTools and uses no external AMS. The mixed-polymer fixtures used separate objects. Physical print quality, additional tools, feeders, cameras and direct dispatch have separate qualification.
 
@@ -409,11 +556,11 @@ OrcaSlicer 2.5.3 continues to run the P1S and all other existing profiles. The o
 
 ## Slice and review a resin print
 
-On an Apple Silicon Mac, install or select the official [PrusaSlicer 2.9.7 application](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_2.9.7). 3D Studio verifies the separate executable and the selected printer’s factory catalog before running it locally.
+On a Mac or 64-bit Windows computer, install the official [PrusaSlicer 2.9.7 application](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_2.9.7). 3D Studio verifies the separate executable and the selected printer’s factory catalog before running it locally.
 
-1. Create or import a model. In **Print Setup**, choose **Resin (SLA)** under **Print technology**, then select a **Resin printer**.
-2. Use **Open resin build space in Prepare** to orient, position and check your model. If you started on a larger plate, use **Center on plate** or adjust individual model positions.
-3. Return to **Print Setup**. Choose whether to add supports and a base pad, then select **Slice resin plate**.
+1. Create or import a model. In **2. Slice and print**, choose **Resin (SLA)** under **Print technology**, then select a **Resin printer**.
+2. Use **Open resin build space in Arrange** to orient, position and check your model. If you started on a larger plate, use **Center on plate** or adjust individual model positions.
+3. Return to **2. Slice and print**. Choose whether to add supports and a base pad, then select **Slice resin plate**.
 4. Step through the exposure masks. Review the time, resin use and exposure values, then use **Export** to save the exact validated device file. Changing the printer, support choice, model or active plate requires a fresh slice.
 
 | Printer | Factory resin at 0.05 mm | Export |
@@ -426,23 +573,26 @@ The Photon Mono preview decodes the grayscale layer data from the native file. T
 
 ### Hollow a resin model and place drain holes
 
-1. In **Print Setup → Resin (SLA)**, turn on **Hollow resin models**. Adjust the wall thickness for the plate.
+1. In **2. Slice and print → Resin (SLA)**, turn on **Hollow resin models**. Adjust the wall thickness for the plate.
 2. Choose **Place drain hole** and click a model surface in the 3D view. Rotate the view to reach different faces. An orange ring marks each placement. Open the hole’s entry to adjust its diameter or depth, or to remove it. If a model’s source geometry is replaced, remove and place its holes again.
 3. Slice, then use the layer slider or **Go to resin layer** to inspect both openings and the space between them. Check that the openings reach the cavity and emerge outside the model and its supports. Re-slice after each change to review the resulting job.
 
 The slicer applies hollowing and hole placement to the print job while the original mesh remains editable. Hollowing is applied plate-wide and drain holes are placed per model. Use appropriate hole placement for each independent cavity. [Prusa hollowing and drain-hole guidance](https://help.prusa3d.com/article/hollowing_117285?product=sl1s-speed)
 
-## OrcaSlicer and presets
+## How printing sets itself up
 
-Install [OrcaSlicer 2.5.3](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.3) from the official release. 3D Studio does not package the slicer or redistribute the vendor profiles inside its application bundles.
+3D Studio uses OrcaSlicer 2.5.3 for most printers and runs it in the background. The first time you choose a printer in Print Studio, the app downloads OrcaSlicer and its printer settings, about 200 MB, or 365 MB on a Mac. It checks every file before use, shows its progress and carries on by itself if the connection drops. You can keep designing while it works. This happens once, and printing setup then works offline.
 
-Run the following one-time preparation from the repository root. It derives the snapshots from the same commit and verifies them against the release checksums.
+If the download cannot finish, check your internet connection and choose **Check again**. You can also use a copy you already have with **Find OrcaSlicer**, or **Choose preset folder** for the printer settings. On Ubuntu, install the packages listed in [How to install](install.md) first.
 
-```sh
-python3 scripts/stage-orca-profiles.py
-```
+Some printers need another program, which you install yourself:
 
-Keep the `orca-presets-2.5.3` folder alongside the project or release folder. If necessary, choose it in **Print Setup**. On Mac with OrcaSlicer in Applications the app finds the engine automatically. Other installs can use **Find OrcaSlicer**. Slicing then runs locally with the chosen executable. See [the tagged OrcaSlicer source](https://github.com/OrcaSlicer/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365/resources/profiles) and [the OrcaSlicer license](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/LICENSE.txt).
+| Printers | Needs | Works on |
+| --- | --- | --- |
+| Resin printers, Original Prusa MK4S MMU3, Original Prusa XL 2T | [PrusaSlicer 2.9.7](https://github.com/prusa3d/PrusaSlicer/releases/tag/version_2.9.7) | Mac and 64-bit Windows |
+| Bambu Lab P3C and H3C | [Bambu Studio 2.9.2](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.62) | Apple Silicon Mac |
+
+3D Studio does not include the slicers or their printer profiles in its own download. To prepare the OrcaSlicer settings folder by hand when working from source, run `python3 scripts/stage-orca-profiles.py` from the repository root. See [the tagged OrcaSlicer source](https://github.com/OrcaSlicer/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365/resources/profiles) and [the OrcaSlicer license](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/LICENSE.txt).
 
 ## Build from source
 
@@ -464,12 +614,13 @@ Run `npm test` for automated checks. Set `STUDIO_ORCA_TEST` to the installed 2.5
 
 - **Create** owns dimensions, transforms, the object graph, commands and revisioned in-session undo/redo.
 - **Geometry** owns the STL codecs, primitive meshes and world-space export. The interchange module reads 3MF packages, OBJ and PLY meshes, and GLB/glTF scenes in the desktop archive worker. The geometry worker writes 3MF Core, OBJ, PLY, and glTF geometry. A browser worker handles parsing, inspection and repair proposals. Manifold 3D verifies closed-solid candidates. Three.js renders the viewport on demand. Closed-solid Boolean editing uses Manifold in the geometry worker.
+- **AI** turns a described part into a checked plan of ordinary editable shapes, and holds the ready-made designs that work offline.
 - **Print** resolves validated print intent, stages a positioned 3MF, runs the selected offline slicing engine in an isolated job directory, and verifies the resulting toolpaths and estimates before export.
 - **Prepare** owns fit and placement using world-space geometry and a user-editable build envelope.
 - **Library** reads and writes versioned project archives. The file includes UUIDs, millimetre-based transforms, source assets and SHA-256 integrity records. A worker handles archive encoding and validation. The native file service stages writes before replacement and detects conflicts with externally edited files.
 - **Desktop** isolates React in a sandboxed renderer, enables context isolation, disables renderer Node, restricts navigation and exposing privileged APIs, and validates explicit IPC at the main process. File dialogs choose all user-facing paths. See the [Electron security documentation](https://www.electronjs.org/docs/latest/tutorial/security).
 
-Project archives support one plate. Schema version 5 adds color and profile assignments and supports the expanded printer catalog. Schema 6 stores Boolean operand references. Versions 1–5 still load. Import allows up to 36 MiB per STL, and STL export allows up to one million triangles. A reopened project retains its editable design and source files. Undo and redo are session history.
+Schema version 5 adds color and profile assignments and supports the expanded printer catalog. Schema 6 stores Boolean operand references. Versions 1–5 still load. Import allows up to 36 MiB per STL, and STL export allows up to one million triangles. A reopened project retains its editable design and source files. Undo and redo are session history.
 
 ## Release status
 

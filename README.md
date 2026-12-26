@@ -16,7 +16,11 @@ The AI is optional and uses your own key for Google Gemini, OpenRouter, OpenAI, 
 
 [Download v0.8.0-rc1 for Mac, Windows and Linux](https://github.com/appajid/3d-studio/releases/tag/v0.8.0-rc1) · [How to install](docs/install.md) · [User guide](docs/user-guide.md) · [Report an issue](https://github.com/appajid/3d-studio/issues/new)
 
-![Design workspace showing a practice box, the guided lesson and exact dimension controls](docs/screenshots/design-workspace.png)
+![Design Studio showing a box and its lid on the build plate, with the size and color controls](docs/screenshots/design-workspace.png)
+
+![AI Studio showing the ready-made designs, a box with a lid and its size sliders](docs/screenshots/ai-studio.png)
+
+![See it for real showing the lidded box on a drawing room table beside a mug and books](docs/screenshots/see-it-for-real.png)
 
 ## Model and edit
 
@@ -25,13 +29,13 @@ The AI is optional and uses your own key for Google Gemini, OpenRouter, OpenAI, 
 - Save reusable components in Assets and place linked copies in editable linear and circular patterns.
 - Exchange geometry through formats including STL, 3MF, OBJ and STEP.
 
-![Full All shapes catalog showing shape presets, letters, numbers, hardware and starter designs](docs/screenshots/all-shapes-catalog.png)
+![Design Studio at the Intermediate level with the All shapes catalog open](docs/screenshots/all-shapes-catalog.png)
 
 ## Inspect before exporting
 
 Check dimensions, section views, volume and material-based mass estimates. The guided lessons walk through creating, measuring, saving and reopening a model, then exporting and reimporting an STL.
 
-![Solid inspection showing a cutaway, the center of mass and the measured volume](docs/screenshots/solid-inspection.png)
+![Solid inspection showing a cutaway box, its center of mass and the measured volume](docs/screenshots/solid-inspection.png)
 
 ## Print Studio: prepare, slice and preview locally
 
@@ -41,7 +45,7 @@ Check dimensions, section views, volume and material-based mass estimates. The g
 
 For the verified Bambu Lab P1S workflow, 3D Studio downloads OrcaSlicer 2.5.3 once and runs its engine in the background. Printer setup, slicing, preview and export all happen inside 3D Studio.
 
-![Offline Bambu Lab P1S toolpath preview showing the first of 130 layers](docs/screenshots/p1s-layer-preview.png)
+![Print Studio showing the first of 200 layers for a Bambu Lab P1S, with the time, filament and an example cost](docs/screenshots/p1s-layer-preview.png)
 
 ## Availability
 
