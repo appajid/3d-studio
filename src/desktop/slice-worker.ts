@@ -1,8 +1,8 @@
 import { encodeResinPlate } from "../print/resin-plate";
 import type { ResinDrain } from "../print/resin-hollowing";
-import type { ResinFormat } from "../print/resin";
-import { photonMaskPng, readPhotonArchive } from "./photon-resin";
-import { readPrusaResinArchive } from "./resin-archive";
+import { resinProfile, type ResinFormat } from "../print/resin";
+import { layerPicture, readPhotonArchive } from "./photon-resin";
+import { readPrusaResinArchive, type ResinCheck } from "./resin-archive";
 import { encodePrusaPlate } from "../print/prusa-plate";
 import { parsePrusaOutput } from "../print/prusa-preview";
 import type { PrusaModel } from "../print/prusa-routes";
@@ -24,8 +24,8 @@ type Input =
   | { op: "stage"; parts: Uint8Array[]; bounds: Vec3; geometry?: PrintPlateGeometry; machineBounds?: Vec3; path: string; exclusions?: string[]; objectColors?: FilamentChannel[]; spatial?: Parameters<typeof encodeConnectedPrintPlate>[5]; paint?: Parameters<typeof encodeConnectedPrintPlate>[6] }
   | { op: "stage-prusa"; parts: Uint8Array[]; bounds: Vec3; assignments: number[]; path: string }
   | { op: "stage-resin"; parts: Uint8Array[]; bounds: Vec3; offset: [number, number]; drains: ResinDrain[]; path: string }
-  | { op: "preview-resin"; path: string; root: string; supports: boolean; format: ResinFormat; wallMm?: number }
-  | { op: "render-photon-mask"; bytes: Uint8Array }
+  | ({ op: "preview-resin"; target?: string } & ResinCheck)
+  | { op: "render-resin-layer"; bytes: Uint8Array; format: ResinFormat }
   | { op: "preview-prusa"; model: PrusaModel; setup: PrintSettings; names: string[]; path: string }
   | { op: "check-connected-plate"; path: string; model: LocalBambuModel }
   | { op: "preview"; path: string; stats: unknown; options?: PreviewOptions };
@@ -46,10 +46,10 @@ try {
     await writeFile(request.path, encodeResinPlate(request.parts, request.bounds, request.offset, request.drains), { flag: "wx" });
     parentPort!.postMessage({ value: true });
   } else if (request.op === "preview-resin") {
-    parentPort!.postMessage({ value: request.format === "pwmo" ? await readPhotonArchive(request.path, request.root)
-      : await readPrusaResinArchive(request.path, request.root, request.supports, request.format, request.wallMm) });
-  } else if (request.op === "render-photon-mask") {
-    parentPort!.postMessage({ value: photonMaskPng(request.bytes).toString("base64") });
+    parentPort!.postMessage({ value: resinProfile(request.format).writer === "photon" ? await readPhotonArchive(request)
+      : await readPrusaResinArchive(request) });
+  } else if (request.op === "render-resin-layer") {
+    parentPort!.postMessage({ value: layerPicture(request.bytes, request.format).toString("base64") });
   } else if (request.op === "preview-prusa") {
     const bytes = await readBounded(request.path, maxGcodeBytes);
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);

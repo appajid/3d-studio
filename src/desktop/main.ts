@@ -15,7 +15,7 @@ import { AiService } from "./ai-service";
 import { aiProviders, type AiImage, type AiProviderId } from "../ai/providers";
 import type { AiSetup } from "../ai/api";
 import { ResinSlicer } from "./resin-slicer";
-import { isResinFormat, resinProfiles, type ResinRequest } from "../print/resin";
+import { isResinFormat, resinProfile, type ResinRequest } from "../print/resin";
 import { FilamentLibrary } from './filament-library';
 import { filamentChannels } from '../print/filaments';
 import { BambuLocal } from "./bambu-local";
@@ -140,7 +140,7 @@ if (firstInstance) app.whenReady().then(async () => {
     worker: join(dist(), "slice-worker.cjs"), managedOrca: join(app.getPath("userData"), "slicer-engines"),
     preferences: join(app.getPath("userData"), "orca-paths.json") });
   resin = new ResinSlicer({ workspace: printWorkspace, worker: join(dist(), "slice-worker.cjs"),
-    engine: () => slicer.prusaAppPath() });
+    engine: () => slicer.prusaAppPath(), appVersion: app.getVersion() });
   recovery = new RecoveryStore(join(app.getPath("userData"), "recovery"), {
     encode: project => archiveJob(worker(), { kind: "save", project, appVersion: app.getVersion() }),
     decode: bytes => archiveJob(worker(), { kind: "open", bytes }),
@@ -390,20 +390,20 @@ if (firstInstance) app.whenReady().then(async () => {
       title: `Choose PrusaSlicer ${prusaVersion}`, properties: ["openFile"],
       filters: [{ name: "PrusaSlicer application", extensions: [process.platform === "darwin" ? "app" : "exe"] }],
     });
-    return result.canceled || !result.filePaths[0] ? resin.status(format) : slicer.choosePrusaApp(result.filePaths[0], resinProfiles[format].vendor);
+    return result.canceled || !result.filePaths[0] ? resin.status(format) : slicer.choosePrusaApp(result.filePaths[0], resinProfile(format).vendor);
   });
   direct("studio:slice-resin", (request: ResinRequest) => resin.start(request));
   direct("studio:resin-layer", (id: string, index: number) => resin.layer(id, index));
   direct("studio:cancel-resin", (id: string) => resin.cancel(id));
   direct("studio:discard-resin", (id: string) => resin.discard(id));
   handle("studio:export-resin", async (id: string, name: string) => {
-    const { format } = resin.requireReviewed(id).summary;
+    const { printer, extension } = resinProfile(resin.requireReviewed(id).summary.format);
     const file = await dialog.showSaveDialog(currentWindow(), {
-      title: `Export ${format.toUpperCase()} file`, defaultPath: `${tidyName(name)}.${format}`,
-      filters: [{ name: `${resinProfiles[format].printer} job`, extensions: [format] }],
+      title: `Export ${extension.toUpperCase()} file`, defaultPath: `${tidyName(name)}.${extension}`,
+      filters: [{ name: `${printer} job`, extensions: [extension] }],
     });
     if (file.canceled || !file.filePath) return null;
-    if (extname(file.filePath).toLowerCase() !== `.${format}`) throw new Error(`Export with a .${format} extension.`);
+    if (extname(file.filePath).toLowerCase() !== `.${extension}`) throw new Error(`Export with a .${extension} extension.`);
     await resin.export(id, file.filePath);
     return basename(file.filePath);
   });

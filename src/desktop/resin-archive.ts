@@ -2,14 +2,20 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openZipPackage } from "../interchange/package";
-import { resinProfiles, type ResinFormat, type ResinSummary } from "../print/resin";
-import { readBounded } from "./files";
+import { resinProfile, type ResinExposure, type ResinFormat, type ResinSummary } from "../print/resin";
+import { readBounded, writeAtomic } from "./files";
+import { encodeGooLayer, gooFooter, gooHeader, gooLayerEnd, gooLayerHeader, gooSeconds, readGoo, type GooJob } from "./goo";
+import { FrontView } from "./goo-picture";
+import { grayPixels, pngSignature } from "./gray-png";
+import { LooseSpotFinder, RunCollector } from "./resin-layers";
 
 export const maxResinJobBytes = 192 * 1024 * 1024;
 export const maxResinImageBytes = 5 * 1024 * 1024;
 const version = "PrusaSlicer-2.9.7";
-const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-const invalid = () => new Error("PrusaSlicer did not produce a valid Prusa resin job.");
+// PrusaSlicer stores a .goo printer's large layers as pictures, which take far more room than the finished file.
+const maxLargeJobBytes = 1024 * 1024 * 1024;
+const maxLargeImageBytes = 64 * 1024 * 1024;
+const invalid = () => new Error("PrusaSlicer did not produce a valid resin job.");
 
 export const resinDigest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 export const rasterPath = (root: string, index: number) => join(root, "layers", `${index}.mask`);
@@ -52,44 +58,80 @@ export type ResinArchive = {
   layerHashes: string[];
 };
 
-export async function readPrusaResinArchive(path: string, root: string, supports: boolean, format: Exclude<ResinFormat, "pwmo">, wallMm?: number): Promise<ResinArchive> {
-  const profile = resinProfiles[format];
+export type ResinCheck = { path: string; root: string; supports: boolean; format: ResinFormat; wallMm?: number; exposure: ResinExposure; appVersion: string };
+
+/** Checks PrusaSlicer's own archive. For .goo printers it also writes the finished file to the target path. */
+export async function readPrusaResinArchive({ path, root, supports, format, wallMm, exposure, appVersion, target }: ResinCheck & { target?: string }): Promise<ResinArchive> {
+  const profile = resinProfile(format);
+  const { goo } = profile;
+  if (Boolean(goo) !== Boolean(target)) throw invalid();
   const maxLayers = Math.round(profile.bounds[2] / profile.layerMm);
-  const bytes = await readBounded(path, maxResinJobBytes);
-  const archive = await openZipPackage(bytes, { label: `${format.toUpperCase()} archive`, limit: maxResinJobBytes, maxEntries: maxLayers + 3 });
+  const jobLimit = goo ? maxLargeJobBytes : maxResinJobBytes;
+  const imageLimit = goo ? maxLargeImageBytes : maxResinImageBytes;
+  const bytes = await readBounded(path, jobLimit);
+  const archive = await openZipPackage(bytes, { label: `${profile.extension.toUpperCase()} archive`, limit: jobLimit, maxEntries: maxLayers + 3 });
   try {
     const meta = properties(await archive.read("config.ini", 16_384));
     const settings = properties(await archive.read("prusaslicer.ini", 131_072));
     await archive.read("config.json", 131_072);
     const layers = archive.paths.length - 3;
     const layerMm = Number(meta.get("layerHeight"));
-    const exposure = Number(meta.get("expTime"));
-    const initialExposure = Number(meta.get("expTimeFirst"));
-    const seconds = Number(meta.get("printTime"));
     const resinMl = Number(meta.get("usedMaterial"));
+    const slicerSeconds = Number(meta.get("printTime"));
     if (meta.get("action") !== "print" || meta.get("jobDir") !== "plate" ||
         meta.get("prusaSlicerVersion") !== version || meta.get("printerModel") !== profile.model ||
-        meta.get("printerProfile") !== profile.printer || meta.get("printProfile") !== profile.process ||
+        meta.get("printerProfile") !== (profile.preset ?? profile.printer) || meta.get("printProfile") !== profile.process ||
         meta.get("materialName") !== profile.material || settings.get("printer_technology") !== "SLA" ||
         settings.get("supports_enable") !== (supports ? "1" : "0") ||
         settings.get("hollowing_enable") !== (wallMm === undefined ? "0" : "1") ||
         (wallMm !== undefined && Number(settings.get("hollowing_min_thickness")) !== wallMm) ||
         settings.get("pad_enable") !== (supports ? "1" : "0") ||
         layerMm !== profile.layerMm || Number(settings.get("initial_layer_height")) !== profile.layerMm ||
-        exposure !== profile.exposure || initialExposure !== profile.initialExposure ||
-        !Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(resinMl) || resinMl <= 0 ||
+        Number(meta.get("expTime")) !== exposure.layer || Number(meta.get("expTimeFirst")) !== exposure.initial ||
+        (goo && (settings.get("display_orientation") !== "landscape" ||
+          settings.get("display_mirror_x") !== String(Number(goo.mirror[0])) || settings.get("display_mirror_y") !== String(Number(goo.mirror[1])) ||
+          Number(settings.get("display_width")) !== profile.bounds[0] || Number(settings.get("display_height")) !== profile.bounds[1])) ||
+        !Number.isFinite(slicerSeconds) || slicerSeconds <= 0 || !Number.isFinite(resinMl) || resinMl <= 0 ||
         layers < 1 || layers > maxLayers) throw invalid();
 
     const maskFolder = join(root, "layers");
     await mkdir(maskFolder);
+    const { resolution, bounds } = profile;
+    const spots = new LooseSpotFinder(resolution, bounds);
+    const view = goo && new FrontView(resolution, goo.mirror, bounds, layers);
+    const blocks: Buffer[] = [];
     const layerHashes: string[] = [];
     for (let index = 0; index < layers; index++) {
-      const png = await archive.read(`plate${String(index).padStart(5, "0")}.png`, maxResinImageBytes);
-      validateMask(png, profile.resolution);
-      await writeFile(rasterPath(root, index), png, { flag: "wx" });
-      layerHashes.push(resinDigest(png));
+      const png = await archive.read(`plate${String(index).padStart(5, "0")}.png`, imageLimit);
+      validateMask(png, resolution);
+      const rows = grayPixels(png, resolution);
+      const solid = new RunCollector(resolution[0]);
+      const block = encodeGooLayer(rows, resolution, solid);
+      const runs = solid.finish();
+      spots.add(runs);
+      if (view) {
+        view.add(index, runs);
+        blocks.push(block);
+      } else {
+        await writeFile(rasterPath(root, index), png, { flag: "wx" });
+        layerHashes.push(resinDigest(png));
+      }
     }
-    return { summary: { format, layers, layerMm, exposure, initialExposure, seconds, resinMl }, hash: resinDigest(bytes), layerHashes };
+    const summary = { format, layers, layerMm, exposure: exposure.layer, initialExposure: exposure.initial, resinMl, looseSpots: spots.result() };
+    if (!goo || !view || !target) return { summary: { ...summary, seconds: slicerSeconds }, hash: resinDigest(bytes), layerHashes };
+
+    const job: GooJob = { printer: profile.printer, resin: profile.resin, version: appVersion,
+      created: new Date().toISOString().slice(0, 19).replace("T", " "), resolution, bounds, mirror: goo.mirror,
+      layerMm, exposure: exposure.layer, initialExposure: exposure.initial, motion: goo.motion, resinMl };
+    const file = Buffer.concat([gooHeader(job, layers, view.pictures(layers * layerMm)),
+      ...blocks.flatMap((block, index) => [gooLayerHeader(job, index, block.length), block, gooLayerEnd]), gooFooter]);
+    if (file.length > maxResinJobBytes) throw new Error("This resin job is too large to export. Print fewer models at once.");
+    for (const [index, block] of readGoo(file, job, layers).entries()) {
+      await writeFile(rasterPath(root, index), block, { flag: "wx" });
+      layerHashes.push(resinDigest(block));
+    }
+    await writeAtomic(target, file);
+    return { summary: { ...summary, seconds: gooSeconds(job, layers) }, hash: resinDigest(file), layerHashes };
   } finally {
     archive.close();
   }

@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 import { createHash, randomUUID } from "node:crypto";
-import { inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { Worker } from "node:worker_threads";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { unzipSync, zipSync } from "fflate";
 
 const source = [
-  "./src/create/describe-edit.ts", "./src/create/precision.ts", "./src/create/measurement.ts", "./src/ui/viewport-ruler.ts", "./src/ui/viewport-projection.ts", "./src/create/design-quantity.ts", "./src/create/workplane.ts", "./src/create/face-workplane.ts", "./src/create/pattern.ts", "./src/create/viewport-transform.ts", "./src/ui/viewport-handles.ts", "./src/ui/viewport-selection.ts", "./src/create/selection.ts", "./src/prepare/plate.ts", "./src/print/resin-hollowing.ts", "./src/print/resin-placements.ts", "./src/create/design.ts", "./src/create/history.ts", "./src/geometry/mesh.ts", "./src/geometry/topology.ts",
+  "./src/create/describe-edit.ts", "./src/create/precision.ts", "./src/create/measurement.ts", "./src/ui/viewport-ruler.ts", "./src/ui/viewport-projection.ts", "./src/create/design-quantity.ts", "./src/create/workplane.ts", "./src/create/face-workplane.ts", "./src/create/pattern.ts", "./src/create/viewport-transform.ts", "./src/ui/viewport-handles.ts", "./src/ui/viewport-selection.ts", "./src/create/selection.ts", "./src/prepare/plate.ts", "./src/print/resin-hollowing.ts", "./src/print/resin-placements.ts", "./src/print/resin.ts", "./src/desktop/resin-layers.ts", "./src/desktop/goo.ts", "./src/desktop/gray-png.ts", "./src/create/design.ts", "./src/create/history.ts", "./src/geometry/mesh.ts", "./src/geometry/topology.ts",
   "./src/print/setup.ts", "./src/print/custom-printer.ts", "./src/library/project.ts", "./src/interchange/drawing-sheet.ts", "./src/library/zip.ts", "./src/desktop/files.ts", "./src/interchange/three-mf.ts",
 ].map(path => `export * from ${JSON.stringify(path)};`).join("\n");
 const viewportClasses = 'export { BoxGeometry, Mesh, Object3D, PerspectiveCamera, Scene } from "three";';
@@ -948,10 +948,160 @@ test("a failed atomic commit preserves the previous file", async () => {
   } finally { await rm(folder, { recursive: true, force: true }); }
 });
 
-function inspectPhotonArchive(path, root) {
+/** An 8-bit gray PNG whose rows cycle through the given filters. */
+function grayPicture(width, height, pixel, filters = [0]) {
+  const rows = Buffer.alloc((width + 1) * height);
+  const at = (x, y) => x < 0 || y < 0 ? 0 : pixel(x, y);
+  for (let y = 0; y < height; y++) {
+    const filter = rows[y * (width + 1)] = filters[y % filters.length];
+    for (let x = 0; x < width; x++) {
+      const left = at(x - 1, y), up = at(x, y - 1), corner = at(x - 1, y - 1);
+      const nearest = [left, up, corner].map(value => Math.abs(left + up - corner - value));
+      const paeth = [left, up, corner][nearest.indexOf(Math.min(...nearest))];
+      rows[y * (width + 1) + 1 + x] = pixel(x, y) - [0, left, up, (left + up) >> 1, paeth][filter];
+    }
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [length, check] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length); check.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, check]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+test("resin exposure is checked and saved with the project", () => {
+  assert.deepEqual(api.factoryExposure("saturn4"), { layer: 2.5, initial: 30 });
+  assert.ok(api.isResinExposure({ layer: 2.35, initial: 28 }));
+  for (const wrong of [null, {}, { layer: 0.5, initial: 28 }, { layer: 2, initial: 301 }, { layer: 2.001, initial: 28 },
+    { layer: "2", initial: 28 }, { layer: 2, initial: 28, extra: 1 }]) assert.equal(api.isResinExposure(wrong), false);
+  const project = fixture();
+  project.resinSetup = { format: "mars5", supports: true, hollow: { active: false, wallMm: 1.6, drains: [] }, exposure: { layer: 2.2, initial: 35 } };
+  assert.deepEqual(api.decodeProject(api.encodeProject(project, "0.8.0")).resinSetup, project.resinSetup);
+  assert.throws(() => api.encodeProject({ ...project, resinSetup: { ...project.resinSetup, exposure: { layer: 0, initial: 35 } } }, "0.8.0"),
+    /invalid design data/);
+});
+
+test("resin layers unpack every PNG row filter", () => {
+  const pixel = (x, y) => (x * 37 + y * 91 + (x * y) % 13) & 255;
+  const rows = api.grayPixels(grayPicture(23, 15, pixel, [0, 1, 2, 3, 4]), [23, 15]);
+  for (let y = 0; y < 15; y++) for (let x = 0; x < 23; x++) assert.equal(rows[y * 24 + 1 + x], pixel(x, y));
+});
+
+test("goo layers keep every pixel, and damage is noticed", () => {
+  const size = [300, 200];
+  // Long and short runs, grays, blank rows, and a full row that joins the next one.
+  const pixel = (x, y) => y < 40 ? 0 : y < 95 ? 255 : y === 95 ? x % 5 * 60 : x > 20 && x < 24 ? 130 : x >= 290 ? 255 : 0;
+  const rows = api.grayPixels(grayPicture(...size, pixel), size);
+  const solid = new api.RunCollector(size[0]);
+  const block = api.encodeGooLayer(rows, size, solid);
+  const read = Buffer.alloc(size[0] * size[1]);
+  api.decodeGooLayer(block, read.length, (position, count, level) => read.fill(level, position, position + count));
+  for (let y = 0; y < size[1]; y++) for (let x = 0; x < size[0]; x++) assert.equal(read[y * size[0] + x], pixel(x, y));
+  const cured = Buffer.alloc(read.length);
+  const runs = solid.finish();
+  for (let at = 0; at < runs.length; at += 3) cured.fill(1, runs[at] * size[0] + runs[at + 1], runs[at] * size[0] + runs[at + 2]);
+  assert.ok(read.every((value, at) => Number(value >= 128) === cured[at]));
+  const damaged = Buffer.from(block);
+  damaged[5] ^= 1;
+  assert.throws(() => api.decodeGooLayer(damaged, read.length, () => {}), /damaged/);
+  assert.throws(() => api.decodeGooLayer(block, read.length + 1, () => {}), /damaged/);
+});
+
+test("the loose spot check finds parts that start in mid-air", () => {
+  const size = [40, 30];
+  const layer = (...boxes) => {
+    const runs = new api.RunCollector(size[0]);
+    for (let y = 0; y < size[1]; y++) for (let x = 0; x < size[0]; x++) {
+      if (boxes.some(([left, top, right, bottom]) => x >= left && x < right && y >= top && y < bottom)) runs.add(y * size[0] + x, 1, 255);
+    }
+    return runs.finish();
+  };
+  const check = (...layers) => {
+    const finder = new api.LooseSpotFinder(size, [4, 3]);
+    layers.forEach(boxes => finder.add(layer(...boxes)));
+    return finder.result();
+  };
+  const post = [2, 2, 8, 8];
+  assert.equal(check([post], [post], [[2, 2, 30, 8]]).total, 0, "an arm joined to the post is held");
+  const { total, first } = check([post], [post], [post, [20, 10, 30, 20]], [post, [20, 10, 30, 20]]);
+  assert.equal(total, 1);
+  assert.deepEqual([first[0].layer, first[0].x, first[0].y], [3, 25 / 40, 15 / 30]);
+  assert.ok(Math.abs(first[0].areaMm2 - 1) < 1e-9);
+  assert.equal(check([post], [post, [8, 8, 12, 12]]).total, 0, "a corner join holds");
+  assert.equal(check([post], [post, [9, 9, 12, 12]]).total, 1);
+  assert.equal(check([[2, 2, 4, 9]], [[2, 2, 4, 9], [2, 8, 12, 9], [10, 2, 12, 9]]).total, 0, "a U shape is one part");
+  const point = check([post], [post, [20, 10, 21, 11]], [post, [19, 9, 22, 12]], [post, [18, 8, 23, 13]]);
+  assert.deepEqual([point.total, point.first[0].layer], [1, 3], "a part that starts as a tiny point is still found");
+});
+
+test("an ELEGOO job is written as goo, checked and previewed", async () => {
+  const root = await mkdtemp(join(process.cwd(), ".qa-"));
+  try {
+    const format = "mars4dlp";
+    const { resolution: [width, height], bounds, process: print, material, preset, model } = api.resinProfiles[format];
+    const blockAt = (left, top, right, bottom) => grayPicture(width, height, (x, y) => x >= left && x < right && y >= top && y < bottom ? 255 : 0);
+    const post = blockAt(100, 200, 400, 300);
+    const layers = [...Array(12).fill(post), blockAt(1000, 700, 1100, 800)];
+    const config = { action: "print", jobDir: "plate", layerHeight: 0.05, expTime: 2.5, expTimeFirst: 30, printTime: 99, usedMaterial: 1.25,
+      prusaSlicerVersion: "PrusaSlicer-2.9.7", printerModel: model, printerProfile: preset, printProfile: print, materialName: material };
+    const settings = { printer_technology: "SLA", supports_enable: 0, hollowing_enable: 0, pad_enable: 0, initial_layer_height: 0.05,
+      display_orientation: "landscape", display_mirror_x: 1, display_mirror_y: 0, display_width: bounds[0], display_height: bounds[1] };
+    const text = values => Buffer.from(Object.entries(values).map(([key, value]) => `${key} = ${value}`).join("\n"));
+    const save = async (name, overrides = {}) => {
+      const path = join(root, name);
+      await writeFile(path, zipSync({ "config.ini": text(config), "prusaslicer.ini": text({ ...settings, ...overrides }), "config.json": Buffer.from("{}"),
+        ...Object.fromEntries(layers.map((png, index) => [`plate${String(index).padStart(5, "0")}.png`, png])) }, { level: 0 }));
+      return path;
+    };
+    const target = join(root, "plate.goo");
+    const result = await inspectResin(await save("plate.sl1"), root, format, { target });
+    const { summary } = result;
+    assert.deepEqual([summary.layers, summary.exposure, summary.initialExposure, summary.resinMl], [13, 2.5, 30, 1.25]);
+    assert.deepEqual([summary.looseSpots.total, summary.looseSpots.first[0].layer], [1, 13]);
+
+    // Read the file by its published offsets, without the writer's own helpers.
+    const file = await readFile(target);
+    assert.equal(createHash("sha256").update(file).digest("hex"), result.hash);
+    assert.equal(file.toString("ascii", 0, 4), "V3.0");
+    assert.equal(file.toString("latin1", 4, 12), "\x07\0\0\0DLP\0");
+    assert.equal(file.toString("ascii", 92, 109), "ELEGOO Mars 4 DLP");
+    assert.deepEqual([file.readUInt32BE(195310), file.readUInt16BE(195314), file.readUInt16BE(195316), file[195318], file[195319]], [13, 2560, 1440, 1, 0]);
+    assert.ok(Math.abs(file.readFloatBE(195320) - 132.8) < 1e-4);
+    assert.equal(file.readUInt32BE(195470), 195477);
+    const seen = [];
+    let at = 195477;
+    for (let index = 0; index < 13; index++) {
+      assert.ok(Math.abs(file.readFloatBE(at + 6) - (index + 1) * 0.05) < 1e-5);
+      seen.push(file.readFloatBE(at + 10));
+      assert.deepEqual([30, 34, 38, 42, 46, 50, 54, 58].map(offset => file.readFloatBE(at + offset)), [2, 75, 3, 230, 3, 230, 2, 75]);
+      at += 72 + file.readUInt32BE(at + 66);
+    }
+    assert.equal(at + 11, file.length);
+    assert.deepEqual(seen.slice(0, 5), [30, 30, 30, 30, 30]);
+    assert.ok(seen.slice(4, 10).every((value, index, list) => !index || value < list[index - 1]));
+    assert.deepEqual(seen.slice(10), [2.5, 2.5, 2.5]);
+
+    const { value } = await new Promise((resolve, reject) => {
+      const worker = new Worker(join(process.cwd(), "dist/slice-worker.cjs"), { workerData: { op: "render-resin-layer", format,
+        bytes: file.subarray(195547, 195547 + file.readUInt32BE(195543)) } });
+      worker.once("message", resolve);
+      worker.once("error", reject);
+    });
+    assert.deepEqual(api.grayPixels(Buffer.from(value, "base64"), [width, height]), api.grayPixels(post, [width, height]));
+    const bad = await mkdtemp(join(root, "bad-"));
+    await assert.rejects(inspectResin(await save("turned.sl1", { display_mirror_x: 0 }), bad, format, { target: join(bad, "plate.goo") }), /valid resin job/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+function inspectResin(path, root, format, options = {}) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(join(process.cwd(), "dist/slice-worker.cjs"), {
-      workerData: { op: "preview-resin", format: "pwmo", supports: false, path, root },
+      workerData: { op: "preview-resin", format, supports: false, path, root, appVersion: "0.0.0",
+        exposure: api.factoryExposure(format), ...options },
     });
     worker.once("message", ({ value, error }) => error ? reject(new Error(error)) : resolve(value));
     worker.once("error", reject);
@@ -1176,8 +1326,12 @@ test("desktop IPC saves, reopens, imports and exports via the file service", asy
         { format: "sl1s", printer: "Original Prusa SL1S SPEED", width: 1620, exposure: [2, 25] },
         { format: "sl1", printer: "Original Prusa SL1", width: 1440, exposure: [6, 35] },
         { format: "pwmo", printer: "Anycubic Photon Mono", width: 1620, exposure: [2.5, 40] },
+        { format: "pwms", printer: "Anycubic Photon Mono SE", width: 1620, exposure: [2.5, 40] },
+        { format: "pwmx", printer: "Anycubic Photon Mono X", width: 3840, height: 2400, exposure: [2.5, 40] },
+        { format: "mars4dlp", printer: "ELEGOO Mars 4 DLP", width: 2560, height: 1440, exposure: [2.5, 30] },
       ];
-      for (const { format, printer, width, exposure } of profiles) {
+      for (const { format, printer, width, height = 2560, exposure } of profiles) {
+        const { extension, writer } = api.resinProfiles[format];
         assert.match((await dispatch("resin-engine", format)).message, /PrusaSlicer 2.9.7 ready/);
         await assert.rejects(dispatch("slice-resin", { id: randomUUID(), parts: [original], supports: false, format }), /outside.*build space/);
         const drains = [-3, 3].map(offset => ({ part: 0, point: [33, 33 + offset, 4],
@@ -1224,15 +1378,15 @@ test("desktop IPC saves, reopens, imports and exports via the file service", asy
             assert.ok(hollowResin < solidResin * 0.85, `${format} did not hollow the coupon`);
           }
           if (variant === "drained") assert.ok(job.resinMl < hollowResin, `${format} did not cut the drains`);
-          const name = `${variant}.${format}`;
+          const name = `${variant}-${format}.${extension}`;
           const path = join(directory, name);
-          choices.push(join(directory, "surprise.gcode"), path, join(directory, `copy.${format}`));
-          await assert.rejects(dispatch("export-resin", job.id, "wrong"), new RegExp(`[.]${format} extension`));
+          choices.push(join(directory, "surprise.gcode"), path, join(directory, `copy-${format}.${extension}`));
+          await assert.rejects(dispatch("export-resin", job.id, "wrong"), new RegExp(`[.]${extension} extension`));
           assert.equal(await dispatch("export-resin", job.id, "coupon"), name);
-          assert.equal(await dispatch("export-resin", job.id, "coupon"), `copy.${format}`);
+          assert.equal(await dispatch("export-resin", job.id, "coupon"), `copy-${format}.${extension}`);
           const bytes = await readFile(path);
-          assert.deepEqual(bytes, await readFile(join(directory, `copy.${format}`)));
-          const archive = format === "pwmo" ? null : unzipSync(bytes);
+          assert.deepEqual(bytes, await readFile(join(directory, `copy-${format}.${extension}`)));
+          const archive = writer === "sl1" ? unzipSync(bytes) : null;
           if (archive) {
             assert.equal(Object.keys(archive).filter(name => name.endsWith(".png")).length, job.layers);
             const config = Buffer.from(archive["config.ini"]).toString();
@@ -1240,15 +1394,18 @@ test("desktop IPC saves, reopens, imports and exports via the file service", asy
             const cfg = Buffer.from(archive["prusaslicer.ini"]).toString();
             assert.match(cfg, new RegExp(`^supports_enable = ${Number(supports)}$`, "m"));
             assert.match(cfg, new RegExp(`^pad_enable = ${Number(supports)}$`, "m"));
+          } else if (writer === "goo") {
+            assert.equal(bytes.toString("ascii", 0, 4), "V3.0");
+            assert.equal(bytes.readUInt32BE(195_310), job.layers);
           } else {
             assert.equal(bytes.toString("ascii", 0, 8), "ANYCUBIC");
             assert.equal(bytes.readUInt32LE(bytes.readUInt32LE(36) + 16), job.layers);
           }
           for (const index of indices) {
             const mask = Buffer.from(await dispatch("resin-layer", job.id, index), "base64");
-            assert.deepEqual([mask.readUInt32BE(16), mask.readUInt32BE(20)], [width, 2560]);
+            assert.deepEqual([mask.readUInt32BE(16), mask.readUInt32BE(20)], [width, height]);
             if (archive) assert.deepEqual(mask, Buffer.from(archive[`plate${String(index).padStart(5, "0")}.png`]));
-            else comparePhotonLayer(bytes, mask, index, width, 2560);
+            else if (writer === "photon") comparePhotonLayer(bytes, mask, index, width, height);
           }
           if (process.env.STUDIO_RESIN_EVIDENCE && !supports) {
             const destination = process.env.STUDIO_RESIN_EVIDENCE;
@@ -1263,10 +1420,10 @@ test("desktop IPC saves, reopens, imports and exports via the file service", asy
             damaged[bytes.readUInt32LE(44) + 1] = 0;
             const malformed = join(directory, "bad.pwmo");
             await writeFile(malformed, damaged);
-            await assert.rejects(inspectPhotonArchive(malformed, directory), /valid original Photon Mono/);
+            await assert.rejects(inspectResin(malformed, directory, format), /valid Photon Mono/);
             await writeFile(malformed, bytes.subarray(0, -1));
             const scratch = await mkdtemp(join(directory, "truncated-"));
-            await assert.rejects(inspectPhotonArchive(malformed, scratch), /valid original Photon Mono/);
+            await assert.rejects(inspectResin(malformed, scratch, format), /valid Photon Mono/);
           }
           assert.throws(() => handlers.get("studio:resin-layer")({
             sender: webContents, senderFrame: { url: frame.url },

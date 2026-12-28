@@ -36,6 +36,8 @@ try {
     "Copyright 2026 DJMcNewgent. Adapted for the Design Studio geometry kernel.\n" +
     "https://github.com/DJMcNewgent/DabbleCAD/tree/v2.0.0\n\n" +
     await readFile("licenses/dabblecad-2.0.0.txt", "utf8"));
+  notices.push("ELEGOO .goo file layout and printer screens, adapted from df-plugin-elegoo\n" +
+    "https://github.com/Open-Resin-Alliance/df-plugin-elegoo\n\n" + await readFile("licenses/df-plugin-elegoo.txt", "utf8"));
   notices.push("Helvetiker Bold font (Magenta Ltd.)\n\n" +
     await readFile("node_modules/three/examples/fonts/LICENSE", "utf8"));
   await writeFile(join(staging, "THIRD_PARTY_NOTICES.txt"), notices.join("\n\n"));

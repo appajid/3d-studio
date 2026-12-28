@@ -560,16 +560,44 @@ On a Mac or 64-bit Windows computer, install the official [PrusaSlicer 2.9.7 app
 
 1. Create or import a model. In **2. Slice and print**, choose **Resin (SLA)** under **Print technology**, then select a **Resin printer**.
 2. Use **Open resin build space in Arrange** to orient, position and check your model. If you started on a larger plate, use **Center on plate** or adjust individual model positions.
-3. Return to **2. Slice and print**. Choose whether to add supports and a base pad, then select **Slice resin plate**.
-4. Step through the exposure masks. Review the time, resin use and exposure values, then use **Export** to save the exact validated device file. Changing the printer, support choice, model or active plate requires a fresh slice.
+3. Return to **2. Slice and print**. Choose whether to add supports and a base pad, then select **Slice resin plate**. In Beginner, the button is **Prepare my print**.
+4. Look under the results for [parts that start in mid-air](#find-parts-that-start-in-mid-air).
+5. Step through the exposure masks. Review the time, resin use and exposure values, then use **Export** to save the exact validated device file. Changing the printer, support choice, exposure, model or active plate requires a fresh slice.
 
 | Printer | Factory resin at 0.05 mm | Export |
 |---|---|---|
 | Original Prusa SL1S SPEED | Prusament Resin Tough Prusa Orange | `.sl1s` |
 | Original Prusa SL1 | Prusament Resin Tough Prusa Orange | `.sl1` |
 | Original Anycubic Photon Mono | Generic Blue Resin | `.pwmo` |
+| Anycubic Photon Mono SE | Generic Blue Resin | `.pwms` |
+| Anycubic Photon Mono X | Generic Blue Resin | `.pwmx` |
+| ELEGOO Mars 4, Mars 4 DLP, Mars 4 Max, Mars 5 and Saturn 4 | ELEGOO Standard Resin | `.goo` |
 
-The Photon Mono preview decodes the grayscale layer data from the native file. The native project saves the resin printer, supports, hollowing, drain-hole positions and dimensions per plate alongside the editable geometry. Reopen the project and slice again to regenerate the preview and export. This release covers offline file output. Other Photon models and physical printer qualification are outside this release.
+Pick the exact model name. The Photon Mono X 6K, Mars 4 Ultra, Mars 5 Ultra, Saturn 4 Ultra and other similar names need different files and are not supported.
+
+ELEGOO support is new, and so are the Photon Mono SE and X. Their files were checked with separate software, but not on a real printer. Start with a small test print and stay nearby. ELEGOO printers with sharp screens take longer to slice: allow a few minutes for a tall print on a Saturn 4.
+
+The Photon Mono and ELEGOO previews show the layers stored in the finished file. Very wide layers are shown smaller, and layers can look mirrored because that is how the printer’s screen shows them. The native project saves the resin printer, supports, exposure, hollowing, drain-hole positions and dimensions per plate alongside the editable geometry. Reopen the project and slice again to regenerate the preview and export. This release covers offline file output. Other resin printers and physical printer qualification are outside this release.
+
+### Use a different resin
+
+Exposure is how long the light shines on each layer. Every resin needs its own times, and the wrong ones are a common reason for failed prints. The app starts with times for the resin in the table above.
+
+1. Switch to **Intermediate** or **Advanced**, then find **Exposure** in **2. Slice and print → Resin (SLA)**.
+2. Enter **Normal layers** and **First layers** in seconds. Use the times on your resin bottle, or from its maker, for your exact printer.
+3. Slice again. The project remembers the times for this plate. Changing the printer puts its own times back.
+
+ELEGOO jobs use the first-layer time for 5 layers, then step down over the next 5.
+
+### Find parts that start in mid-air
+
+A resin print grows layer by layer. If a part starts with nothing under it, it can break off and stick to the tank. After slicing, the app checks every layer for this.
+
+1. If it finds any, it says how many and lists the layers. Click a layer to see it, with each loose spot circled in orange.
+2. Turn on **Add supports and a base pad**, or turn the model a different way.
+3. Slice again and check that it now says **No loose spots found**.
+
+The check looks for parts with nothing at all under them. It does not judge long overhangs, weak supports or trapped resin.
 
 ### Hollow a resin model and place drain holes
 

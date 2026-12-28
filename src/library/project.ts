@@ -20,7 +20,7 @@ import { isSweep } from "../create/sweep";
 import { isRevolve } from "../create/revolve";
 import { isPart } from "../create/parts";
 import { isSketch, sketchIssue } from "../create/sketch";
-import { isResinFormat } from "../print/resin";
+import { isResinExposure, isResinFormat } from "../print/resin";
 import { validHollowDraft } from "../print/resin-hollowing";
 import { isPrusaModel } from "../print/prusa-routes";
 import { createHash } from "node:crypto";
@@ -129,7 +129,8 @@ function validatePlate(project: unknown, paths: Set<string>, plateIds: Set<strin
 
   if (project.resinSetup !== undefined) {
     const setup = project.resinSetup;
-    if (!record(setup) || Object.keys(setup).some(key => !["format", "supports", "hollow"].includes(key)) || !isResinFormat(setup.format) || typeof setup.supports !== "boolean" ||
+    if (!record(setup) || Object.keys(setup).some(key => !["format", "supports", "hollow", "exposure"].includes(key)) ||
+        (setup.exposure !== undefined && !isResinExposure(setup.exposure)) || !isResinFormat(setup.format) || typeof setup.supports !== "boolean" ||
         !validHollowDraft(setup.hollow, ids, maxTranslationMm)) return fail();
   }
   if (project.filamentPlan !== undefined) {

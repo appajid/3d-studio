@@ -111,7 +111,7 @@ import { CustomPrinterEditor } from "./custom-printer";
 import { checkCustomMaterial } from "../print/custom-printer";
 import { PrintOptions, PrintReview } from "./print-setup";
 import { LayerPreview } from "./layer-preview";
-import { defaultResinSetup, resinProfiles, type ResinFormat, type ResinPlateSetup, type ResinSummary } from "../print/resin";
+import { defaultResinSetup, resinProfiles, type ResinExposure, type ResinFormat, type ResinPlateSetup, type ResinSummary } from "../print/resin";
 import { drainDepth, drainDiameter, maxResinDrains, resinSourceKey, type HollowDraft } from "../print/resin-hollowing";
 import { resolveResinDrains } from "../print/resin-placements";
 import { ResinHollowControls } from "./resin-hollow";
@@ -303,7 +303,7 @@ function Studio() {
   const [printMethod, setPrintMethod] = useState<"filament" | "resin">("filament");
   const resinMode = workspace === "print" && printMethod === "resin";
   const resinSetup = project.resinSetup ?? defaultResinSetup;
-  const { format: resinFormat, supports: resinSupports, hollow: hollowDraft } = resinSetup;
+  const { format: resinFormat, supports: resinSupports, hollow: hollowDraft, exposure: resinExposure } = resinSetup;
   const resinProfile = resinProfiles[resinFormat];
   const resinPlateKey = `${project.id}/${project.plate.id}`;
   const [placingOn, setPlacingOn] = useState<string>();
@@ -313,10 +313,11 @@ function Studio() {
   const resinEngine = resinEngineCheck?.format === resinFormat ? resinEngineCheck.status : undefined;
   const [resinJob, setResinJob] = useState<string | null>(null);
   const [resinResult, setResinResult] = useState<{
-    summary: ResinSummary; projectId: string; plateId: string; design: Project["design"]; supports: boolean; draft: HollowDraft;
+    summary: ResinSummary; projectId: string; plateId: string; design: Project["design"]; supports: boolean; draft: HollowDraft; exposure?: ResinExposure;
   } | null>(null);
+  const [resinLayer, setResinLayer] = useState(1);
   const currentResin = resinResult?.projectId === project.id && resinResult.plateId === project.plate.id &&
-    resinResult.design === history.current && resinResult.summary.format === resinFormat && resinResult.supports === resinSupports && resinResult.draft === hollowDraft ? resinResult.summary : undefined;
+    resinResult.design === history.current && resinResult.summary.format === resinFormat && resinResult.supports === resinSupports && resinResult.exposure === resinExposure && resinResult.draft === hollowDraft ? resinResult.summary : undefined;
   useEffect(() => {
     if (resinResult && !currentResin) {
       setResinResult(null);
@@ -2882,6 +2883,7 @@ function Studio() {
         if (cancelledSlice.current) { setStatus("Resin slicing cancelled."); return; }
         setBusy("Slicing resin plate with PrusaSlicer…");
         const result = await window.studio.sliceResin({ id, parts, supports: resinSupports, format: resinFormat,
+          ...(resinExposure ? { exposure: resinExposure } : {}),
           ...(hollowDraft.active ? { hollowing: { wallMm: hollowDraft.wallMm, drains: resinDrains } } : {}) });
         if ("cancelled" in result || cancelledSlice.current) {
           if (!("cancelled" in result)) await window.studio.discardResin(id);
@@ -2889,7 +2891,8 @@ function Studio() {
           return;
         }
         setResinResult({ summary: result, projectId: project.id, plateId: project.plate.id,
-          design: history.current, supports: resinSupports, draft: hollowDraft });
+          design: history.current, supports: resinSupports, draft: hollowDraft, exposure: resinExposure });
+        setResinLayer(1);
         setStatus(`Resin preview ready · ${result.layers} layers`);
       } finally { setResinJob(null); }
     });
@@ -2902,7 +2905,7 @@ function Studio() {
   }
   function saveResin() {
     if (!currentResin || placingDrain) return;
-    void perform(`Exporting .${currentResin.format} file…`, async () => {
+    void perform(`Exporting .${resinProfiles[currentResin.format].extension} file…`, async () => {
       const name = await window.studio.exportResin(currentResin.id, plates.length > 1 ? `${draftTitle} – ${project.plate.title}` : draftTitle);
       if (name) setStatus(`Exported ${name}`);
     });
@@ -3320,7 +3323,8 @@ function Studio() {
         {printSteps}
         {plateControls}
         {methodControl}
-        <ResinOptions format={resinFormat} select={format => { updateResin({ format }); requestView("fit"); }} supports={resinSupports} change={supports => updateResin({ supports })} disabled={Boolean(busy)} />
+        <ResinOptions format={resinFormat} select={format => { updateResin({ format, exposure: undefined }); requestView("fit"); }}
+          exposure={resinExposure} expose={exposure => updateResin({ exposure })} supports={resinSupports} change={supports => updateResin({ supports })} disabled={Boolean(busy)} />
         <ResinHollowControls draft={hollowDraft} change={updateHollowing} disabled={Boolean(busy)} placing={placingDrain}
           togglePlacement={() => setPlacingOn(placingDrain ? undefined : resinPlateKey)} objects={objects} />
       </aside> : workspace === "print" ? <aside className="tools" aria-label="Print settings">
@@ -3625,7 +3629,7 @@ function Studio() {
       </aside>}
 
       <section className="stage" aria-label={(resinMode ? currentResin && !placingDrain : workspace === "print" && readySlice) ? "Sliced layers" : "Build plate"}>
-        {resinMode && currentResin && !placingDrain ? <ResinLayerPreview key={currentResin.id} job={currentResin} />
+        {resinMode && currentResin && !placingDrain ? <ResinLayerPreview key={currentResin.id} job={currentResin} number={resinLayer} setNumber={setResinLayer} />
           : !resinMode && workspace === "print" && readySlice ? <LayerPreview key={readySlice.id} job={readySlice} /> : <>
         <Viewport previewRef={previewRef} objects={stageObjects} meshes={stageMeshes} selected={aiShown ? null : chosen} plate={stagePlate} diameter={roundBed}
           onViewChange={setCameraView} ghostId={memberOverlay?.id} warningIds={activeRepair ? undefined : warningIds} issuePoints={issuePoints} command={view} onSelect={selectObject}
@@ -3885,7 +3889,7 @@ function Studio() {
       {aiActive ? <aside className="properties" aria-label="AI design">
         <AiDesign ai={ai} busy={Boolean(busy)} accept={acceptAi} see={openShowcase} />
       </aside> : resinMode ? <aside className="properties" aria-label="Resin print review">
-        <ResinReview format={resinFormat} engine={resinEngine} issue={resinIssue} checking={checkingResinFit} slicing={!!resinJob}
+        <ResinReview supports={resinSupports} showLayer={setResinLayer} format={resinFormat} engine={resinEngine} issue={resinIssue} checking={checkingResinFit} slicing={!!resinJob}
           job={placingDrain ? undefined : currentResin} disabled={!!busy} prepare={prepareForResin} slice={sliceResin} cancel={cancelResin} save={saveResin} projectId={project.id}
           configure={() => void perform("Locating PrusaSlicer…", async () => setResinEngine({ format: resinFormat, status: await window.studio.chooseResinEngine(resinFormat) }))} />
       </aside> : workspace === "print" ? <aside className="properties" aria-label="Print review">
