@@ -575,7 +575,7 @@ On a Mac or 64-bit Windows computer, install the official [PrusaSlicer 2.9.7 app
 
 Pick the exact model name. The Photon Mono X 6K, Mars 4 Ultra, Mars 5 Ultra, Saturn 4 Ultra and other similar names need different files and are not supported.
 
-ELEGOO support is new, and so are the Photon Mono SE and X. Their files were checked with separate software, but not on a real printer. Start with a small test print and stay nearby. ELEGOO printers with sharp screens take longer to slice: allow a few minutes for a tall print on a Saturn 4.
+ELEGOO support is new, and so are the Photon Mono SE and X. Their files were checked with separate software, but not on a real printer. Start with a small test print and stay nearby. ELEGOO printers with sharp screens take longer to slice: a full-height print on a Saturn 4 can take about 10 minutes to prepare.
 
 The Photon Mono and ELEGOO previews show the layers stored in the finished file. Very wide layers are shown smaller, and layers can look mirrored because that is how the printer’s screen shows them. The native project saves the resin printer, supports, exposure, hollowing, drain-hole positions and dimensions per plate alongside the editable geometry. Reopen the project and slice again to regenerate the preview and export. This release covers offline file output. Other resin printers and physical printer qualification are outside this release.
 
