@@ -14,7 +14,7 @@ Printing sets itself up the first time you open Print Studio with a printer chos
 
 The AI is optional and uses your own key for Google Gemini, OpenRouter, OpenAI, Anthropic or a compatible service, including one running on your computer. Your description, any photo you add and, when you ask for changes, the selected design go to that service.
 
-[Download v0.8.0-rc1 for Mac, Windows and Linux](https://github.com/appajid/3d-studio/releases/tag/v0.8.0-rc1) · [How to install](docs/install.md) · [User guide](docs/user-guide.md) · [Report an issue](https://github.com/appajid/3d-studio/issues/new)
+[Download v0.9.0-rc1 for Mac, Windows and Linux](https://github.com/appajid/3d-studio/releases/tag/v0.9.0-rc1) · [How to install](docs/install.md) · [User guide](docs/user-guide.md) · [Report an issue](https://github.com/appajid/3d-studio/issues/new)
 
 ![Design Studio showing a box and its lid on the build plate, with the size and color controls](docs/screenshots/design-workspace.png)
 
@@ -49,7 +49,7 @@ For the verified Bambu Lab P1S workflow, 3D Studio downloads OrcaSlicer 2.5.3 on
 
 ## Availability
 
-**v0.8.0-rc1** is a prerelease for **Apple Silicon Macs, Intel Macs, Windows x64 and Linux x64**. Every build must pass an automatic check on its own kind of computer before it is published: first launch, a two-part design, save and reopen, first-time printing setup, and Bambu Lab P1S slicing and export. The Mac apps are ad hoc signed and the Windows app is unsigned, so your computer will warn you the first time. See the [release page](https://github.com/appajid/3d-studio/releases/tag/v0.8.0-rc1) for downloads and known limits.
+**v0.9.0-rc1** is a prerelease for **Apple Silicon Macs, Intel Macs, Windows x64 and Linux x64**. Every build must pass an automatic check on its own kind of computer before it is published: first launch, a two-part design, save and reopen, first-time printing setup, and Bambu Lab P1S slicing and export. The Mac apps are ad hoc signed and the Windows app is unsigned, so your computer will warn you the first time. See the [release page](https://github.com/appajid/3d-studio/releases/tag/v0.9.0-rc1) for downloads and known limits.
 
 ## Run from source
 

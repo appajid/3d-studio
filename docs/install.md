@@ -1,6 +1,6 @@
-# Install 3D Studio v0.8.0-rc1
+# Install 3D Studio v0.9.0-rc1
 
-Download the file for your computer from the [release page](https://github.com/appajid/3d-studio/releases/tag/v0.8.0-rc1). The apps are not signed with a paid developer certificate, so your computer will warn you the first time. Only continue if you downloaded the file from that page.
+Download the file for your computer from the [release page](https://github.com/appajid/3d-studio/releases/tag/v0.9.0-rc1). The apps are not signed with a paid developer certificate, so your computer will warn you the first time. Only continue if you downloaded the file from that page.
 
 ## Mac
 
@@ -19,7 +19,7 @@ Keep all the files in the folder together.
 
 ```sh
 sudo apt-get install libopengl0 libglu1-mesa libwebkit2gtk-4.1-0
-tar -xzf 3D-Studio-v0.8.0-rc1-Linux-x64.tar.gz
+tar -xzf 3D-Studio-v0.9.0-rc1-Linux-x64.tar.gz
 sudo chown root:root 3d-studio/chrome-sandbox
 sudo chmod 4755 3d-studio/chrome-sandbox
 ./3d-studio/3d-studio
